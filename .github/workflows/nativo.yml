@@ -78,15 +78,19 @@ jobs:
           New-Item -ItemType Directory $paquete | Out-Null
           Copy-Item $exe.FullName $paquete
           # Cada paso con su tope: si algo se traba, que diga cuál y qué procesos hay.
-          function Correr($nombre, $programa, $argumentos, $segundos) {
+          function Correr($nombre, $programa, $argumentos, $segundos, $fatal = $true) {
             $sal = "$env:RUNNER_TEMP/$nombre.out"; $err = "$env:RUNNER_TEMP/$nombre.err"
             $p = Start-Process $programa -ArgumentList $argumentos -PassThru -NoNewWindow -RedirectStandardOutput $sal -RedirectStandardError $err
             if (-not $p.WaitForExit($segundos * 1000)) {
-              Write-Host "TOPE en $nombre ($segundos s). Procesos:"; Write-Host (Get-Process | Where-Object { $_.CPU -gt 0 } | Sort-Object CPU -Descending | Select-Object -First 8 Name, Id, CPU | Format-Table | Out-String)
-              Write-Host "--- últimas líneas de la salida:"; Write-Host (Get-Content $sal -Tail 15 -ErrorAction SilentlyContinue | Out-String); Write-Host (Get-Content $err -Tail 15 -ErrorAction SilentlyContinue | Out-String)
-              $p.Kill($true); throw "se trabó $nombre"
+              Write-Host "TOPE en $nombre ($segundos s)."
+              Write-Host "Ventanas con título:"; Write-Host (Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object Name, Id, MainWindowTitle | Format-Table | Out-String)
+              try { $p.Refresh(); Write-Host "Responde: $($p.Responding). Hilos:"; Write-Host ($p.Threads | Group-Object ThreadState, WaitReason | ForEach-Object { "$($_.Count) x $($_.Name)" } | Out-String)
+                    Write-Host "Módulos (últimos 12):"; Write-Host ($p.Modules | Select-Object -Last 12 -ExpandProperty ModuleName | Out-String) } catch { Write-Host "sin detalles: $_" }
+              Write-Host "--- salida:"; Write-Host (Get-Content $sal -Tail 15 -ErrorAction SilentlyContinue | Out-String); Write-Host (Get-Content $err -Tail 15 -ErrorAction SilentlyContinue | Out-String)
+              $p.Kill($true); if ($fatal) { throw "se trabó $nombre" } else { return $null }
             }
             Write-Host "$nombre terminó con código $($p.ExitCode)"
+            Write-Host (Get-Content $sal -Tail 5 -ErrorAction SilentlyContinue | Out-String)
             return $p
           }
           $despliegue = Correr "windeployqt" "windeployqt" @("--release","--no-translations","--qmldir","$PWD/src/app","$paquete/taqui.exe") 300
@@ -97,6 +101,8 @@ jobs:
           $env:QT_QPA_PLATFORM = "offscreen"; $env:QT_QUICK_BACKEND = "software"
           # Sin Qt en el PATH: lo que abre tiene que estar dentro del paquete.
           $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
+          $env:QT_DEBUG_PLUGINS = "1"
+          $null = Correr "etapa" "$paquete/taqui.exe" @("--etapa","dispositivos") 30 $false
           $null = Correr "ayuda" "$paquete/taqui.exe" @("--help") 60
           $ayuda = Get-Content "$env:RUNNER_TEMP/ayuda.out" -Raw
           if ($ayuda -notmatch "reuniones") { throw "--help no dice nada de las reuniones: $ayuda" }
