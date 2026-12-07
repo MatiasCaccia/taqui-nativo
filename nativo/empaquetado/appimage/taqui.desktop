@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Taquí
+Comment=Transcribe reuniones en tu computadora, sin enviar nada afuera
+Exec=taqui
+Icon=taqui
+Categories=AudioVideo;Audio;
+Terminal=false

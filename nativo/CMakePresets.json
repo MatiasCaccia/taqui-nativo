@@ -1,0 +1,39 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/../../taqui-build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "TAQUI_AVISOS_SON_ERRORES": "ON" }
+    },
+    { "name": "desarrollo", "inherits": "base", "generator": "Ninja" },
+    { "name": "windows", "inherits": "base", "cacheVariables": { "TAQUI_APP": "ON" } }
+  ],
+  "buildPresets": [
+    { "name": "desarrollo", "configurePreset": "desarrollo" },
+    { "name": "windows", "configurePreset": "windows", "configuration": "RelWithDebInfo" }
+  ],
+  "testPresets": [
+    { "name": "desarrollo", "configurePreset": "desarrollo", "output": { "outputOnFailure": true } },
+    { "name": "windows", "configurePreset": "windows", "configuration": "RelWithDebInfo", "output": { "outputOnFailure": true } }
+  ],
+  "workflowPresets": [
+    {
+      "name": "desarrollo",
+      "steps": [
+        { "type": "configure", "name": "desarrollo" },
+        { "type": "build", "name": "desarrollo" },
+        { "type": "test", "name": "desarrollo" }
+      ]
+    },
+    {
+      "name": "windows",
+      "steps": [
+        { "type": "configure", "name": "windows" },
+        { "type": "build", "name": "windows" },
+        { "type": "test", "name": "windows" }
+      ]
+    }
+  ]
+}

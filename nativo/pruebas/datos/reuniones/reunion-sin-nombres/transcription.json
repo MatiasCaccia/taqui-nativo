@@ -1,0 +1,13 @@
+{
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 2.0,
+      "speaker": "SPEAKER_00",
+      "name": null,
+      "text": "¿Quedó algo pendiente?",
+      "overlap": false,
+      "ambiguous": false
+    }
+  ]
+}

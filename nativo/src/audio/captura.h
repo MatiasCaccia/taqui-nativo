@@ -1,0 +1,64 @@
+// Grabar micrófono y sonido del sistema a un WAV que se escribe mientras se graba, con su reporte al lado. Solo Linux:
+// PulseAudio o PipeWire, con el monitor de la salida como fuente del sistema.
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include "audio/errores.h"
+#include "audio/medicion.h"
+#include "audio/mezcla.h"
+
+namespace taqui::audio {
+
+struct Dispositivo {
+    std::string id, nombre;
+    bool entrada = false, predeterminado = false;
+};
+
+/// Las salidas y las entradas que hay. Los monitores de las salidas figuran entre las entradas.
+std::vector<Dispositivo> dispositivos_de_audio();
+
+/// Un cambio pedido en el mezclador: `fuente` es 0 para el micrófono y 1 para el sistema.
+struct Orden {
+    std::size_t fuente = 0;
+    Control control;
+};
+
+struct PedidoDeCaptura {
+    std::filesystem::path carpeta;  ///< donde quedan `<fecha y hora>.wav` y `.json`
+    std::string mic, sistema;       ///< ids; vacíos los dos: la entrada predeterminada y el monitor de la salida
+    std::optional<double> duracion_s;  ///< sin esto, hasta que `cortar` diga que sí
+    bool tono = false;                 ///< hace sonar 1 kHz al segundo 1 para comprobar la captura del sistema
+    double umbral_dbfs = -60.0;
+    std::function<bool()> cortar = [] { return false; };
+    std::function<void(const std::string&)> avisar = [](const std::string&) {};
+    std::function<std::string(const char*)> hora;  ///< la hora local de ahora con `strftime`
+    std::string programa;
+    nlohmann::json consentimiento;                ///< lo que confirmó quien graba; nulo si se pidió por la terminal
+    std::function<void(const Niveles&)> medir;    ///< unas diez veces por segundo, si está
+    std::function<std::vector<Orden>()> ordenes;  ///< los cambios del mezclador desde la vez anterior, si está
+    /// Con qué quedó cada fuente, si está: al arrancar, cuando cambia y cuando se queda sin ninguno (vacío).
+    std::function<void(std::size_t fuente, const std::string& dispositivo)> cambio_de_dispositivo;
+    /// Corre en el hilo que maneja los dispositivos, antes de cada vuelta. Para probar que, si ese hilo no vuelve, la
+    /// grabación sigue y se puede terminar.
+    std::function<void()> al_vigilar;
+};
+
+struct Capturado {
+    std::filesystem::path wav, informe_en;
+    nlohmann::json informe;
+};
+
+/// Graba hasta que pase la duración o se pida cortar. Sin dispositivos elegidos sigue a la entrada y a la salida
+/// predeterminadas; si una fuente cambia, desaparece o deja de entregar audio, la reabre, pone silencio en el hueco
+/// según el reloj y lo anota en `interrupciones`. Si falla después de haber escrito audio, el WAV y su reporte (que
+/// queda como «grabando») no se tocan.
+Capturado capturar(const PedidoDeCaptura& pedido);
+
+}  // namespace taqui::audio

@@ -1,0 +1,10 @@
+# Los programas de terceros que hacen el trabajo pesado, cada uno detrás de su propia cara. Sin Qt.
+add_library(taqui_motores STATIC instalacion.cpp instalar.cpp palabras.cpp proceso.cpp speakrs.cpp whisper.cpp)
+target_include_directories(taqui_motores PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(taqui_motores PUBLIC taqui_nucleo nlohmann_json::nlohmann_json PRIVATE taqui_audio reproc taqui_opciones)
+if(TAQUI_WHISPER)
+  target_sources(taqui_motores PRIVATE whisper_cpp.cpp)
+  target_link_libraries(taqui_motores PRIVATE whisper)
+else()
+  target_sources(taqui_motores PRIVATE whisper_ausente.cpp)
+endif()

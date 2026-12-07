@@ -1,0 +1,36 @@
+#!/bin/sh
+# Antes de subir, corre las pruebas si lo que se sube toca la app nativa. Se activa una vez por copia del repo:
+#   git config core.hooksPath nativo/hooks
+# Prueba la carpeta de trabajo tal como está, no el commit que se sube.
+set -eu
+remoto=$1
+cero=0000000000000000000000000000000000000000
+vigiladas="nativo .github/workflows/nativo.yml evaluacion/modular/muestra.manifest.json evaluacion/modular/resultados/salidas"
+toca=0
+
+while read -r _ sha_local _ sha_remoto; do
+    [ "$sha_local" = "$cero" ] && continue # borrar una rama no sube nada
+    if [ "$sha_remoto" = "$cero" ]; then # rama nueva: lo que difiere de main
+        base=$(git merge-base "$sha_local" "refs/remotes/$remoto/main" 2>/dev/null || true)
+    elif git cat-file -e "$sha_remoto^{commit}" 2>/dev/null; then
+        base=$sha_remoto
+    else
+        base= # el remoto tiene algo que acá no está
+    fi
+    # Sin contra qué comparar, o si git falla, se corren las pruebas.
+    # shellcheck disable=SC2086
+    if [ -z "$base" ] || ! git diff --quiet "$base" "$sha_local" -- $vigiladas; then
+        toca=1
+    fi
+done
+
+[ "$toca" = 1 ] || exit 0
+
+raiz=$(git rev-parse --show-toplevel)
+unset $(git rev-parse --local-env-vars) # las pruebas crean sus propios repos
+cd "$raiz/nativo" 2>/dev/null || cd "$raiz"
+echo "pre-push: corriendo las pruebas de la app nativa…"
+if ! sh -c "${TAQUI_PRUEBAS:-cmake --workflow --preset desarrollo}"; then
+    echo "pre-push: las pruebas fallaron y no se subió nada." >&2
+    exit 1
+fi

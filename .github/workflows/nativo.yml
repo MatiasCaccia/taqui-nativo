@@ -1,0 +1,95 @@
+# Compila y prueba la app nativa: Linux en cada pull request, Windows al fusionar a main.
+name: nativo
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - nativo/**
+      - .github/workflows/nativo.yml
+      - evaluacion/modular/muestra.manifest.json
+      - evaluacion/modular/resultados/salidas/**
+  push:
+    branches: [main]
+    paths:
+      - nativo/**
+      - .github/workflows/nativo.yml
+      - evaluacion/modular/muestra.manifest.json
+      - evaluacion/modular/resultados/salidas/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nativo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    container: fedora:43
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: nativo
+    steps:
+      - name: Instalar herramientas
+        run: dnf install -y --setopt=install_weak_deps=False gcc-c++ cmake ninja-build git tar gzip ffmpeg-free qt6-qtbase-devel qt6-qtdeclarative-devel vulkan-headers vulkan-loader-devel glslc
+        working-directory: /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compilar y probar
+        run: cmake --workflow --preset desarrollo
+      - name: Oráculo
+        run: ctest --preset desarrollo -R '^oraculo$' -V
+
+  windows:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: nativo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Qt oficial
+        run: |
+          python -m pip install --quiet "aqtinstall==3.3.0"
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 --outputdir "$env:RUNNER_TEMP/qt"
+          "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP/qt/6.8.3/msvc2022_64" >> $env:GITHUB_ENV
+          "$env:RUNNER_TEMP/qt/6.8.3/msvc2022_64/bin" >> $env:GITHUB_PATH
+      - name: FFmpeg (la ingesta y la recuperación lo usan)
+        run: choco install ffmpeg --yes --no-progress
+      - name: Compilar y probar
+        run: cmake --workflow --preset windows
+      - name: Oráculo
+        run: ctest --preset windows -R "^oraculo$" -V
+      - name: Paquete y apertura de la ventana
+        run: |
+          $exe = Get-ChildItem -Recurse "$env:GITHUB_WORKSPACE/../taqui-build/windows/src/app" -Filter taqui.exe | Select-Object -First 1
+          $paquete = "$env:RUNNER_TEMP/taqui-windows"
+          New-Item -ItemType Directory $paquete | Out-Null
+          Copy-Item $exe.FullName $paquete
+          windeployqt --release --no-translations --qmldir "$PWD/src/app" "$paquete/taqui.exe"
+          $env:QT_QPA_PLATFORM = "offscreen"; $env:QT_QUICK_BACKEND = "software"
+          # Sin Qt en el PATH: lo que abre tiene que estar dentro del paquete.
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
+          $ayuda = & "$paquete/taqui.exe" --help 2>&1 | Out-String
+          if ($ayuda -notmatch "reuniones") { throw "--help no dice nada de las reuniones: $ayuda" }
+          $p = Start-Process "$paquete/taqui.exe" -ArgumentList "--reuniones","$env:RUNNER_TEMP/reuniones" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP/ventana.log" -RedirectStandardError "$env:RUNNER_TEMP/ventana-err.log"
+          Start-Sleep -Seconds 8
+          $sigue = -not $p.HasExited
+          if ($sigue) { $p.Kill($true) }
+          Get-Content "$env:RUNNER_TEMP/ventana.log", "$env:RUNNER_TEMP/ventana-err.log" -ErrorAction SilentlyContinue | Select-Object -First 30
+          if (-not $sigue) { throw "la ventana se cerró sola (código $($p.ExitCode))" }
+          "la ventana sigue abierta a los 8 s"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: taqui-windows
+          path: ${{ runner.temp }}/taqui-windows
+          retention-days: 14
