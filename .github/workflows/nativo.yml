@@ -71,7 +71,8 @@ jobs:
         run: ctest --preset windows -R "^oraculo$" -V
       - name: Paquete y apertura de la ventana
         run: |
-          $exe = Get-ChildItem -Recurse "$env:GITHUB_WORKSPACE/../taqui-build/windows/src/app" -Filter taqui.exe | Select-Object -First 1
+          $exe = Get-ChildItem -Recurse "$env:GITHUB_WORKSPACE/../taqui-build" -Filter taqui.exe | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem -Recurse "$env:GITHUB_WORKSPACE/../taqui-build" -Filter *.exe | Select-Object -First 20 -ExpandProperty FullName; throw "no está taqui.exe" }
           $paquete = "$env:RUNNER_TEMP/taqui-windows"
           New-Item -ItemType Directory $paquete | Out-Null
           Copy-Item $exe.FullName $paquete
