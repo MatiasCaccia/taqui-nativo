@@ -93,13 +93,13 @@ jobs:
             Write-Host (Get-Content $sal -Tail 5 -ErrorAction SilentlyContinue | Out-String)
             return $p
           }
-          $despliegue = Correr "windeployqt" "windeployqt" @("--release","--no-translations","--qmldir","$PWD/src/app","$paquete/taqui.exe") 300
+          $despliegue = Correr "windeployqt" "windeployqt" @("--release","--no-translations","--qmldir","$PWD/qml","$paquete/taqui.exe") 300
           Get-Content "$env:RUNNER_TEMP/windeployqt.out" -Tail 5
           if ($despliegue.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP/windeployqt.err" -Tail 20; throw "windeployqt terminó con código $($despliegue.ExitCode)" }
           Get-ChildItem $paquete -Directory | ForEach-Object { "carpeta: $($_.Name)" }
           "tamaño del paquete: {0:N0} MiB, {1} archivos" -f ((Get-ChildItem $paquete -Recurse | Measure-Object Length -Sum).Sum / 1MB), (Get-ChildItem $paquete -Recurse -File).Count
           # El paquete trae el complemento «windows» y no «offscreen» (que es de las pruebas): se abre de verdad en la sesión del runner.
-          $env:QT_QUICK_BACKEND = "software"
+          $env:QT_QUICK_BACKEND = "software"; $env:QT_FORCE_STDERR_LOGGING = "1"
           # Sin Qt en el PATH: lo que abre tiene que estar dentro del paquete.
           $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
           $env:QT_DEBUG_PLUGINS = "1"
