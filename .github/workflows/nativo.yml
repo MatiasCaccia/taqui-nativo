@@ -98,7 +98,8 @@ jobs:
           if ($despliegue.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP/windeployqt.err" -Tail 20; throw "windeployqt terminó con código $($despliegue.ExitCode)" }
           Get-ChildItem $paquete -Directory | ForEach-Object { "carpeta: $($_.Name)" }
           "tamaño del paquete: {0:N0} MiB, {1} archivos" -f ((Get-ChildItem $paquete -Recurse | Measure-Object Length -Sum).Sum / 1MB), (Get-ChildItem $paquete -Recurse -File).Count
-          $env:QT_QPA_PLATFORM = "offscreen"; $env:QT_QUICK_BACKEND = "software"
+          # El paquete trae el complemento «windows» y no «offscreen» (que es de las pruebas): se abre de verdad en la sesión del runner.
+          $env:QT_QUICK_BACKEND = "software"
           # Sin Qt en el PATH: lo que abre tiene que estar dentro del paquete.
           $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
           $env:QT_DEBUG_PLUGINS = "1"
