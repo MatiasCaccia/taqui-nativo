@@ -82,20 +82,22 @@ jobs:
             $sal = "$env:RUNNER_TEMP/$nombre.out"; $err = "$env:RUNNER_TEMP/$nombre.err"
             $p = Start-Process $programa -ArgumentList $argumentos -PassThru -NoNewWindow -RedirectStandardOutput $sal -RedirectStandardError $err
             if (-not $p.WaitForExit($segundos * 1000)) {
-              "TOPE en $nombre ($segundos s). Procesos:"; Get-Process | Where-Object { $_.CPU -gt 0 } | Sort-Object CPU -Descending | Select-Object -First 8 Name, Id, CPU | Format-Table | Out-String
-              "--- últimas líneas de la salida:"; Get-Content $sal -Tail 15 -ErrorAction SilentlyContinue; Get-Content $err -Tail 15 -ErrorAction SilentlyContinue
+              Write-Host "TOPE en $nombre ($segundos s). Procesos:"; Write-Host (Get-Process | Where-Object { $_.CPU -gt 0 } | Sort-Object CPU -Descending | Select-Object -First 8 Name, Id, CPU | Format-Table | Out-String)
+              Write-Host "--- últimas líneas de la salida:"; Write-Host (Get-Content $sal -Tail 15 -ErrorAction SilentlyContinue | Out-String); Write-Host (Get-Content $err -Tail 15 -ErrorAction SilentlyContinue | Out-String)
               $p.Kill($true); throw "se trabó $nombre"
             }
-            "$nombre terminó con código $($p.ExitCode)"
+            Write-Host "$nombre terminó con código $($p.ExitCode)"
             return $p
           }
           $despliegue = Correr "windeployqt" "windeployqt" @("--release","--no-translations","--qmldir","$PWD/src/app","$paquete/taqui.exe") 300
           Get-Content "$env:RUNNER_TEMP/windeployqt.out" -Tail 5
+          if ($despliegue.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP/windeployqt.err" -Tail 20; throw "windeployqt terminó con código $($despliegue.ExitCode)" }
+          Get-ChildItem $paquete -Directory | ForEach-Object { "carpeta: $($_.Name)" }
           "tamaño del paquete: {0:N0} MiB, {1} archivos" -f ((Get-ChildItem $paquete -Recurse | Measure-Object Length -Sum).Sum / 1MB), (Get-ChildItem $paquete -Recurse -File).Count
           $env:QT_QPA_PLATFORM = "offscreen"; $env:QT_QUICK_BACKEND = "software"
           # Sin Qt en el PATH: lo que abre tiene que estar dentro del paquete.
           $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
-          Correr "ayuda" "$paquete/taqui.exe" @("--help") 60 | Out-Null
+          $null = Correr "ayuda" "$paquete/taqui.exe" @("--help") 60
           $ayuda = Get-Content "$env:RUNNER_TEMP/ayuda.out" -Raw
           if ($ayuda -notmatch "reuniones") { throw "--help no dice nada de las reuniones: $ayuda" }
           $p = Start-Process "$paquete/taqui.exe" -ArgumentList "--reuniones","$env:RUNNER_TEMP/reuniones" -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP/ventana.log" -RedirectStandardError "$env:RUNNER_TEMP/ventana-err.log"

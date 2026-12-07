@@ -35,7 +35,15 @@ int main(int argc, char** argv) {
     QCommandLineParser argumentos;
     argumentos.addHelpOption();
     argumentos.addOption({"reuniones", "Carpeta de reuniones para mostrar.", "carpeta"});
-    argumentos.process(app);
+    // No `process()`: en Windows la ayuda y los errores salen en una ventana de mensaje, que sin pantalla nadie cierra.
+    if (!argumentos.parse(app.arguments())) {
+        std::cerr << argumentos.errorText().toStdString() << "\n";
+        return 1;
+    }
+    if (argumentos.isSet("help")) {
+        std::cout << argumentos.helpText().toStdString() << std::flush;
+        return 0;
+    }
 
     // Las reuniones nuevas van a una carpeta propia, que también es la que se muestra mientras no se elija otra.
     const QString documentos = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
