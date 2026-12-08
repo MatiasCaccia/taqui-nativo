@@ -187,6 +187,23 @@ TEST_CASE("Un .tar.gz entrega solo el archivo que se espera", "[instalar]") {
     CHECK_FALSE(fs::exists(b.puesto("programa")));
 }
 
+TEST_CASE("Un .zip entrega solo el archivo que se espera", "[instalar]") {
+    // El .zip de speakrs para Windows se abre con el `tar` de Windows (bsdtar); el GNU tar de Linux no abre .zip.
+    if (!hay_curl()) SKIP("sin curl");
+    Banco b("zip");
+    const fs::path carpeta = b.raiz / "armado";
+    escribir(carpeta / "speakrs", programa);
+    const fs::path zip = b.servidor / "paquete.zip";
+    if (std::system(("tar -a -cf '" + zip.string() + "' -C '" + carpeta.string() + "' speakrs >/dev/null 2>&1").c_str()) != 0 || !fs::exists(zip))
+        SKIP("este tar no arma .zip");
+    auto& pieza = b.paquetes[0].piezas[1];
+    pieza.miembro = "speakrs";
+    pieza.descarga = {b.url("paquete.zip"), taqui::audio::sha256_de(zip), fs::file_size(zip)};
+    instalar(b.paquetes, b.opciones);
+    CHECK(leer(b.puesto("programa")) == programa);
+    CHECK_FALSE(b.quedo_a_medias());
+}
+
 TEST_CASE("Desde una carpeta, sin bajar nada", "[instalar]") {
     Banco b("carpeta");
     b.opciones.protocolos = "=https";  // por si intentara la red: con https las URLs de mentira no andan
@@ -258,16 +275,8 @@ TEST_CASE("Los paquetes de taqui son los mismos archivos que verifica cada motor
     for (const auto& paquete : paquetes)
         for (const auto& pieza : paquete.piezas) {
             ++piezas;
-#ifdef _WIN32
-            // El programa de speakrs no tiene descarga para Windows: instalar pide `--desde` (ver instalar.cpp).
-            if (!pieza.miembro.empty()) {
-                CHECK(pieza.descarga.url.empty());
-            } else
-#endif
-            {
-                CHECK_THAT(pieza.descarga.url, ContainsSubstring("https://"));
-                CHECK(pieza.descarga.sha256.size() == 64);
-            }
+            CHECK_THAT(pieza.descarga.url, ContainsSubstring("https://"));
+            CHECK(pieza.descarga.sha256.size() == 64);
             CHECK(pieza.sha256.size() == 64);
             CHECK(pieza.bytes > 0);
         }

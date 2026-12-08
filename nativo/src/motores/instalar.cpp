@@ -7,6 +7,7 @@
 #include "audio/errores.h"
 #include "audio/huella.h"
 #include "audio/rutas.h"
+#include "motores/instalacion.h"
 #include "motores/proceso.h"
 #include "motores/speakrs.h"
 #include "motores/whisper.h"
@@ -57,14 +58,27 @@ bool coincide(const fs::path& ruta, const std::string& sha256) {
     return fs::is_regular_file(ruta, error) && sha_de(ruta) == sha256;
 }
 
-/// Saca `miembro` de un .tar.gz ya verificado y lo deja en `destino`.
+/// El `tar` que abre .tar.gz y .zip. En Windows el de System32 (bsdtar): otro `tar` del PATH, como el de Git, no abre .zip.
+std::string programa_tar() {
+#ifdef _WIN32
+    const std::string raiz = variable("SystemRoot");
+    if (!raiz.empty()) {
+        const fs::path propio = fs::path(audio::desde_utf8(raiz)) / "System32" / "tar.exe";
+        std::error_code error;
+        if (fs::is_regular_file(propio, error)) return audio::en_utf8(propio);
+    }
+#endif
+    return "tar";
+}
+
+/// Saca `miembro` de un .tar.gz o .zip ya verificado y lo deja en `destino`.
 void extraer(const fs::path& paquete, const std::string& miembro, const fs::path& destino, const Contexto& c) {
     const fs::path trabajo = con_sufijo(destino, ".extraido");
     std::error_code error;
     fs::remove_all(trabajo, error);
     fs::create_directories(trabajo);
     try {
-        const Corrida corrida = correr_programa({"tar", "-xzf", audio::en_utf8(paquete), "-C", audio::en_utf8(trabajo), miembro},
+        const Corrida corrida = correr_programa({programa_tar(), "-xf", audio::en_utf8(paquete), "-C", audio::en_utf8(trabajo), miembro},
                                                 [&] { return c.cortar(); });
         if (corrida.codigo != 0) throw problema("No se pudo abrir " + audio::en_utf8(paquete.filename()) + ": " + ultimo_dicho(corrida.errores));
         const fs::path sacado = trabajo / audio::desde_utf8(miembro);
@@ -155,8 +169,8 @@ void poner(const Paquete& paquete, const Pieza& pieza, const fs::path& destino, 
     fs::create_directories(destino.parent_path());
     const bool es_paquete = !pieza.miembro.empty();
     const std::string nombre = audio::en_utf8(audio::desde_utf8(pieza.ruta).filename());
-    // Lo que se trae o se baja puede ser el archivo o el .tar.gz que lo lleva.
-    const fs::path del_paquete = con_sufijo(destino, std::string(".tar.gz") + sufijo_parcial);
+    // Lo que se trae o se baja puede ser el archivo o el .tar.gz o .zip que lo lleva.
+    const fs::path del_paquete = con_sufijo(destino, std::string(".paquete") + sufijo_parcial);
     fs::path crudo = es_paquete ? del_paquete : parte;
     bool crudo_es_paquete = es_paquete;
     if (!c.o.desde.empty()) {
@@ -223,6 +237,14 @@ std::vector<std::string> faltantes(const std::vector<Paquete>& paquetes, const f
     return faltan;
 }
 
+namespace {
+/// El archivo que publica speakrs en GitHub y lleva el programa adentro.
+struct Publicado {
+    std::string nombre, sha256;
+    std::uint64_t bytes;
+};
+}  // namespace
+
 const std::vector<Paquete>& paquetes_de_taqui() {
     static const std::vector<Paquete> paquetes = [] {
         // Revisiones fijas: lo que se baja es siempre lo mismo.
@@ -234,21 +256,27 @@ const std::vector<Paquete>& paquetes_de_taqui() {
             {"modelos/plda_tr.npy", 131200}, {"modelos/segmentation-3.0.safetensors", 5897576},
             {"modelos/wespeaker-multimask-tail.safetensors", 26527656},
             {"modelos/wespeaker-voxceleb-resnet34.min_num_samples.txt", 4}, {"ggml-medium.bin", 1533763059}};
+#ifdef _WIN32
+        const Publicado publicado{std::string("speakrs-v") + version_speakrs + "-x86_64-pc-windows-msvc.zip",
+                                     "abf662e35ca992dc21958b6999713a67ad7eae673e78150237a87fe728b03330", 19898488};
+        constexpr std::uint64_t tamano_del_binario = 96882688;
+#else
+        const Publicado publicado{std::string("speakrs-v") + version_speakrs + "-x86_64-unknown-linux-gnu.tar.gz",
+                                     "a886863ea86512bc4a33b90a02916d1ea7cedd732c3d02929d6d0f9957f10b06", 21371330};
+        constexpr std::uint64_t tamano_del_binario = 96757000;
+#endif
         Paquete speakrs{std::string("speakrs-") + version_speakrs, "speakrs", {}};
         for (const auto& fijado : fijados()) {
-            Pieza pieza{fijado.ruta, fijado.sha256, 96757000, {}, {}, false};
+            Pieza pieza{fijado.ruta, fijado.sha256, tamano_del_binario, {}, {}, false};
             if (fijado.ruta.starts_with("modelos/")) {
                 pieza.bytes = tamanos.at(fijado.ruta);
                 pieza.descarga = {modelos + fijado.ruta.substr(8), fijado.sha256, pieza.bytes};
             } else {
-                // El binario viene dentro del .tar.gz de la publicación de GitHub, de donde se saca.
+                // El binario viene dentro del archivo de la publicación de GitHub, de donde se saca.
                 pieza.ejecutable = true;
-                pieza.miembro = "speakrs";
-#ifndef _WIN32
-                pieza.descarga = {"https://github.com/avencera/speakrs/releases/download/v" + std::string(version_speakrs) +
-                                      "/speakrs-v" + version_speakrs + "-x86_64-unknown-linux-gnu.tar.gz",
-                                  "a886863ea86512bc4a33b90a02916d1ea7cedd732c3d02929d6d0f9957f10b06", 21371330};
-#endif
+                pieza.miembro = fijado.ruta;
+                pieza.descarga = {std::string("https://github.com/avencera/speakrs/releases/download/v") + version_speakrs + "/" +
+                                      publicado.nombre, publicado.sha256, publicado.bytes};
             }
             speakrs.piezas.push_back(pieza);
         }

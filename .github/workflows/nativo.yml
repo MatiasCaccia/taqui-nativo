@@ -127,6 +127,40 @@ jobs:
           $normal = Abrir "windows" @{}
           if (-not $normal) { throw "la ventana se cerró sola (la pila está arriba)" }
           "la ventana sigue abierta a los 8 s"
+      - name: Motores y separación de voces en CPU
+        timeout-minutes: 25
+        run: |
+          $taqui = "$env:RUNNER_TEMP/taqui-windows/taqui.exe"
+          $motores = "$env:RUNNER_TEMP/motores"
+          $t = Measure-Command { & $taqui --etapa instalar --motores $motores | Out-Host }
+          if ($LASTEXITCODE -ne 0) { throw "instalar terminó con código $LASTEXITCODE" }
+          "instalar: {0:N0} s" -f $t.TotalSeconds
+          Get-ChildItem "$motores/speakrs-0.8.1" -File | ForEach-Object { "{0}  {1:N0} MiB" -f $_.Name, ($_.Length / 1MB) }
+          # Dos voces del sistema leyendo frases distintas: audio con habla de verdad, sin subir ninguno al repositorio.
+          Add-Type -AssemblyName System.Speech
+          $voz = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voces = $voz.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }
+          "voces del sistema: $($voces -join ', ')"
+          $textos = @("Buenos días a todos. Empezamos la reunión revisando los pendientes de la semana pasada.",
+                      "Gracias. Yo termino el informe el jueves y se lo mando al equipo por correo.",
+                      "Perfecto. Entonces la próxima reunión es el lunes a las diez de la mañana.")
+          $partes = @()
+          for ($i = 0; $i -lt 3; $i++) {
+            $voz.SelectVoice($voces[$i % [Math]::Min(2, $voces.Count)])
+            $parte = "$env:RUNNER_TEMP/parte$i.wav"
+            $voz.SetOutputToWaveFile($parte); $voz.Speak($textos[$i]); $voz.SetOutputToNull()
+            $partes += $parte
+          }
+          $lista = "$env:RUNNER_TEMP/partes.txt"
+          ($partes | ForEach-Object { "file '" + ($_ -replace '\\','/') + "'" }) | Set-Content $lista
+          ffmpeg -y -loglevel error -f concat -safe 0 -i $lista -ar 16000 -ac 1 "$env:RUNNER_TEMP/reunion.wav"
+          $reunion = "$env:RUNNER_TEMP/reunion-prueba"
+          & $taqui --etapa ingesta --reunion $reunion "$env:RUNNER_TEMP/reunion.wav" | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "ingesta terminó con código $LASTEXITCODE" }
+          $t = Measure-Command { & $taqui --etapa voces --reunion $reunion --dispositivo cpu --motores $motores | Out-Host }
+          if ($LASTEXITCODE -ne 0) { throw "voces terminó con código $LASTEXITCODE" }
+          "voces en CPU: {0:N1} s para un audio de {1}" -f $t.TotalSeconds, (ffprobe -v error -show_entries format=duration -of csv=p=0 "$env:RUNNER_TEMP/reunion.wav")
+          Get-ChildItem $reunion -Recurse -File | ForEach-Object { $_.FullName.Substring($reunion.Length) }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: taqui-windows

@@ -1,6 +1,10 @@
-// SHA-256 del speakrs 0.8.1 de la publicación (tar.gz a886863e…f10b06) y de sus modelos, tomados en el ticket 03.
+// SHA-256 del speakrs 0.8.1 de la publicación (tar.gz a886863e…f10b06; en Windows el .zip abf662e3…b03330) y de sus modelos, tomados en el ticket 03.
         {binario,
+#ifdef _WIN32
+         "046bdc38d7cad9c243179366c1434812dfa60d0491c1cec8ada0f7c29f021ec9"},
+#else
          "7653dd20823cf8630679e48ee3febdedfbf0f09a6ef514ffc209897e34fc3419"},
+#endif
         {"modelos/plda_lda.npy",
          "e20c9b012bebd1aabda5a38a127e63a43cf35debdc502715fc143e2fb6bc3c4b"},
         {"modelos/plda_mean1.npy",
