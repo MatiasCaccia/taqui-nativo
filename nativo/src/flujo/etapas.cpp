@@ -220,7 +220,12 @@ struct EscuchaDeCorte {
         pausa = std::signal(SIGBREAK, pedir_corte);
 #endif
 #ifdef _WIN32
-        if (!motores::variable("TAQUI_CORTE_POR_ENTRADA").empty()) cortar_cuando_se_cierre_la_entrada([] { corte_pedido = 1; });
+        if (!motores::variable("TAQUI_CORTE_POR_ENTRADA").empty()) {
+            cortar_cuando_se_cierre_la_entrada([] { corte_pedido = 1; });
+            // Que no la hereden los procesos que lance: sus entradas van a NUL, verían el cierre de inmediato y se cancelarían
+            // solos. Los corta quien los lanzó.
+            _putenv_s("TAQUI_CORTE_POR_ENTRADA", "");
+        }
 #endif
     }
     ~EscuchaDeCorte() {

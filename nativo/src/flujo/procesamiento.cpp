@@ -264,9 +264,7 @@ CorrerEtapa en_otro_proceso(fs::path programa) {
         };
         motores::Corrida corrida;
         try {
-            // El hijo no tiene entrada (va a NUL): si heredara TAQUI_CORTE_POR_ENTRADA vería el cierre de inmediato y se
-            // cancelaría solo. A él lo corta quien lo lanzó, con `reproc`.
-            corrida = motores::correr_programa(orden, cancelar, por_lineas, {"TAQUI_HIJO=1", "TAQUI_CORTE_POR_ENTRADA="});
+            corrida = motores::correr_programa(orden, cancelar, por_lineas, {"TAQUI_HIJO=1"});
         } catch (const motores::Cancelado&) {
             throw CorteDeProceso();
         } catch (const motores::ErrorMotor& e) {
