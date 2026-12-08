@@ -10,6 +10,7 @@
 #include <iostream>
 #include <string_view>
 
+#include "aviso_de_caida.h"
 #include "biblioteca.h"
 #include "exportacion.h"
 #include "flujo/etapas.h"
@@ -24,7 +25,10 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--etapa")
         return taqui::flujo::correr_etapa({argv + 2, argv + argc}, std::cout, std::cerr);
     // Con el tema que Qt elige solo en GNOME la app arranca clara aunque el sistema esté en oscuro (medido en E4).
+#ifndef _WIN32  // el tema por el portal de escritorio es de Linux
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME")) qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
+    taqui::app::instalar_aviso_de_caida();
     QGuiApplication app(argc, argv);
     QGuiApplication::setOrganizationName("taqui");
     QGuiApplication::setApplicationName("Taquí");

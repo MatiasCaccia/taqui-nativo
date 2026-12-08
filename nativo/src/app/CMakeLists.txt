@@ -13,6 +13,9 @@ qt_add_qml_module(taqui_ventana URI Taqui VERSION 1.0
 target_include_directories(taqui_ventana PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(taqui_ventana PUBLIC Qt6::Quick taqui_flujo taqui_audio PRIVATE Qt6::QuickControls2)
 
-qt_add_executable(taqui main.cpp)
+qt_add_executable(taqui main.cpp aviso_de_caida.cpp)
 target_link_libraries(taqui PRIVATE taqui_ventanaplugin taqui_ventana Qt6::QuickControls2 taqui_opciones)
+if(WIN32)
+  target_link_libraries(taqui PRIVATE dbghelp)
+endif()
 target_compile_definitions(taqui PRIVATE TAQUI_VERSION="${PROJECT_VERSION}")

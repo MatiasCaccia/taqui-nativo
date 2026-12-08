@@ -77,6 +77,7 @@ jobs:
           $paquete = "$env:RUNNER_TEMP/taqui-windows"
           New-Item -ItemType Directory $paquete | Out-Null
           Copy-Item $exe.FullName $paquete
+          Copy-Item ([IO.Path]::ChangeExtension($exe.FullName, ".pdb")) $paquete -ErrorAction SilentlyContinue
           # Cada paso con su tope: si algo se traba, que diga cuál y qué procesos hay.
           function Correr($nombre, $programa, $argumentos, $segundos, $fatal = $true) {
             $sal = "$env:RUNNER_TEMP/$nombre.out"; $err = "$env:RUNNER_TEMP/$nombre.err"
@@ -119,25 +120,11 @@ jobs:
             if ($sigue) { $p.Kill($true) }
             foreach ($k in $entorno.Keys) { if ($null -eq $antes[$k]) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } else { Set-Item "env:$k" $antes[$k] } }
             Write-Host "== ventana [$nombre]: $(if ($sigue) { 'sigue abierta a los 8 s' } else { 'se cayó, código ' + $p.ExitCode })"
-            Get-Content $sal, $err -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Write-Host "   $_" }
+            Get-Content $sal, $err -ErrorAction SilentlyContinue | Select-Object -Last 60 | ForEach-Object { Write-Host "   $_" }
             return $sigue
           }
-          $env:QT_DEBUG_PLUGINS = "0"
+          $env:QT_DEBUG_PLUGINS = "0"; $env:TAQUI_AVISO_DE_CAIDA = "1"
           $normal = Abrir "windows" @{}
-          # Ventanas mínimas de QML con el «qml.exe» de Qt y la plataforma «windows», sin nada de taqui: si también se caen, es el runner.
-          $qtbin = "$env:CMAKE_PREFIX_PATH/bin"
-          "import QtQuick`nWindow { width: 200; height: 120; visible: true; color: 'steelblue'; Text { text: 'hola' } }" | Set-Content "$env:RUNNER_TEMP/minima.qml"
-          "import QtQuick`nimport QtQuick.Controls`nApplicationWindow { width: 200; height: 120; visible: true; Button { text: 'hola' } }" | Set-Content "$env:RUNNER_TEMP/controles.qml"
-          $conQt = @{ PATH = "$qtbin;$env:PATH"; QT_FORCE_STDERR_LOGGING = "1" }
-          $null = Abrir "minima-qml" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
-          $null = Abrir "minima-controles" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/controles.qml")
-          # La sospecha: los diálogos de archivos y carpetas (FileDialog/FolderDialog) piden al sistema su diálogo nativo al crearse; con «offscreen» no.
-          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; `n  FolderDialog { id: c }`n  FileDialog { id: f }`n  Text { text: 'dialogos' }`n}" | Set-Content "$env:RUNNER_TEMP/dialogos.qml"
-          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; `n  FolderDialog { id: c }`n  Text { text: 'carpeta' }`n}" | Set-Content "$env:RUNNER_TEMP/carpeta.qml"
-          $null = Abrir "minima-dialogos" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/dialogos.qml")
-          $null = Abrir "minima-carpeta" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/carpeta.qml")
-          # Quién se cayó y dónde, según el registro de Windows.
-          Get-WinEvent -FilterHashtable @{ LogName = "Application"; Id = 1000 } -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== evento: $($_.Message -replace '\s+',' ')" }
           if (-not $normal) { throw "la ventana se cerró sola (ver las variantes de arriba)" }
           "la ventana sigue abierta a los 8 s"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
