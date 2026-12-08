@@ -190,14 +190,29 @@ jobs:
             "administradores del equipo: " + ((Get-LocalGroupMember -Group Administrators).Name -join ", ")
             $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$nombre", $clave)
             $dir = "C:\Users\$nombre\AppData\Local\Programs\Taqui"
-            $p = Start-Process "$publica\setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$publica\instalacion.log" -Credential $cred -LoadUserProfile -WorkingDirectory $publica -PassThru -Wait
-            "instalador como $nombre (no es administrador): código $($p.ExitCode)"
+            $plano = [Net.NetworkCredential]::new("", $clave).Password
+            function Como($programa, $argumentos) {
+              # 1) con credenciales; 2) si no sale, como tarea programada del usuario (inicio de sesión por lotes).
+              $p = Start-Process $programa -ArgumentList $argumentos -Credential $cred -LoadUserProfile -WorkingDirectory $publica -PassThru -Wait
+              Write-Host "  Start-Process como ${nombre}: código $($p.ExitCode)"
+              if ($p.ExitCode -eq 0) { return 0 }
+              $tarea = "taqui-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+              $accion = New-ScheduledTaskAction -Execute $programa -Argument ($argumentos -join " ")
+              Register-ScheduledTask -TaskName $tarea -Action $accion -User "$env:COMPUTERNAME\$nombre" -Password $plano -RunLevel Limited | Out-Null
+              Start-ScheduledTask -TaskName $tarea
+              for ($i = 0; $i -lt 120 -and (Get-ScheduledTask -TaskName $tarea).State -ne "Ready"; $i++) { Start-Sleep -Seconds 1 }
+              $resultado = (Get-ScheduledTaskInfo -TaskName $tarea).LastTaskResult
+              Unregister-ScheduledTask -TaskName $tarea -Confirm:$false
+              Write-Host "  tarea programada como ${nombre}: resultado $resultado"
+              return $resultado
+            }
+            $codigo = Como "$publica\setup.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$publica\instalacion.log")
+            "instalador como $nombre (no es administrador): código $codigo"
             "registro del instalador: $(if (Test-Path "$publica\instalacion.log") { 'existe' } else { 'no existe' })"
             if (Test-Path "$publica\instalacion.log") { Get-Content "$publica\instalacion.log" -Tail 12 }
-            Get-ChildItem "C:\Users\$nombre" -ErrorAction SilentlyContinue | ForEach-Object { "perfil: $($_.Name)" }
-            if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\taqui.exe")) { throw "no se instaló sin ser administrador" }
+            if ($codigo -ne 0 -or -not (Test-Path "$dir\taqui.exe")) { throw "no se instaló sin ser administrador" }
             "instalado sin administrador en ${dir}: " + (Get-ChildItem $dir -Recurse -File).Count + " archivos"
-            $p = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Credential $cred -LoadUserProfile -WorkingDirectory $publica -PassThru -Wait
+            $null = Como "$dir\unins000.exe" @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
             for ($i = 0; $i -lt 60 -and (Test-Path "$dir\taqui.exe"); $i++) { Start-Sleep -Seconds 1 }
             if (Test-Path "$dir\taqui.exe") { throw "no se desinstaló" }
             "desinstalado sin administrador"
@@ -299,7 +314,11 @@ jobs:
               while (-not $p.HasExited -and $reloj.Elapsed.TotalSeconds -lt 180 -and -not (Get-CimInstance Win32_Process -Filter "Name='speakrs.exe' OR Name='taqui.exe'" | Where-Object { $_.ProcessId -ne $p.Id -and $_.CommandLine -like "*$hasta_ver*" })) { Start-Sleep -Milliseconds 50 }
             }
             Start-Sleep -Seconds $espera
-            if ($p.HasExited) { Write-Host "[$nombre] terminó antes de poder cortar (código $($p.ExitCode)): no se probó"; return $false }
+            if ($p.HasExited) {
+              Write-Host "[$nombre] terminó antes de poder cortar (código $($p.ExitCode)): no se probó"
+              Write-Host (($sal.Result + $err.Result) -split "`n" | Select-Object -Last 12 | Out-String)
+              return $false
+            }
             Write-Host ("[$nombre] cortando a los {0:N1} s" -f $reloj.Elapsed.TotalSeconds)
             $corte = [Diagnostics.Stopwatch]::StartNew()
             $p.StandardInput.Close()
@@ -317,7 +336,9 @@ jobs:
           $larga = "$env:RUNNER_TEMP/reunion-larga"
           $argumentos = @("--etapa", "procesar", "--reunion", $larga, "$env:RUNNER_TEMP/larga.wav", "--dispositivo", "cpu", "--motores", $motores)
           $a = Cancelar "procesar, en la separación de voces" $argumentos "speakrs" 0 20
-          Remove-Item $larga -Recurse -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $larga = "$env:RUNNER_TEMP/reunion-larga-2"
+          $argumentos[3] = $larga
           # Con la separación terminada, el hijo que trabaja es `taqui --etapa transcribir`: se espera a verlo y 8 s más (carga del modelo).
           $b = Cancelar "procesar, en la transcripción" $argumentos "--etapa transcribir" 8 20
           $listo = Test-Path "$larga/asr.json"
