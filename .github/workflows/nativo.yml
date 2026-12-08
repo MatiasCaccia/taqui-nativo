@@ -49,7 +49,7 @@ jobs:
   windows:
     if: github.event_name != 'pull_request'
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: nativo
@@ -65,6 +65,13 @@ jobs:
           "$env:RUNNER_TEMP/qt/6.8.3/msvc2022_64/bin" >> $env:GITHUB_PATH
       - name: FFmpeg (la ingesta y la recuperación lo usan)
         run: choco install ffmpeg --yes --no-progress
+      - name: SDK de Vulkan (whisper.cpp lo compila)
+        run: |
+          choco install vulkan-sdk --yes --no-progress
+          $sdk = Get-ChildItem C:\VulkanSDK -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          "VULKAN_SDK=$($sdk.FullName)" >> $env:GITHUB_ENV
+          "$($sdk.FullName)\Bin" >> $env:GITHUB_PATH
+          "Vulkan SDK: $($sdk.FullName)"
       - name: Compilar y probar
         run: cmake --workflow --preset windows
       - name: Oráculo
@@ -161,6 +168,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "voces terminó con código $LASTEXITCODE" }
           "voces en CPU: {0:N1} s para un audio de {1}" -f $t.TotalSeconds, (ffprobe -v error -show_entries format=duration -of csv=p=0 "$env:RUNNER_TEMP/reunion.wav")
           Get-ChildItem $reunion -Recurse -File | ForEach-Object { $_.FullName.Substring($reunion.Length) }
+          # Transcripción en CPU (el runner no tiene GPU) y comparación palabra por palabra con lo que se leyó.
+          $t = Measure-Command { & $taqui --etapa transcribir --reunion $reunion --dispositivo cpu --motores $motores | Out-Host }
+          if ($LASTEXITCODE -ne 0) { throw "transcribir terminó con código $LASTEXITCODE" }
+          "transcribir en CPU: {0:N1} s" -f $t.TotalSeconds
+          $crudo = Get-Content "$reunion/transcription.json" -Raw -Encoding utf8
+          $dicho = ([regex]::Matches($crudo, '"text"\s*:\s*"((?:[^"\\]|\\.)*)"') | ForEach-Object { [regex]::Unescape($_.Groups[1].Value) }) -join " "
+          "texto: $dicho"
+          function Palabras($texto) { ($texto.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{M}','' -replace '[^a-z0-9 ]',' ') -split '\s+' | Where-Object { $_ } }
+          $referencia = Palabras ($textos -join " ")
+          $obtenidas = Palabras $dicho
+          $estan = @($referencia | Where-Object { $obtenidas -contains $_ }).Count
+          "palabras de la referencia que aparecen: $estan de $($referencia.Count)"
+          if ($estan -lt 0.8 * $referencia.Count) { throw "la transcripción no se parece a lo leído" }
+      - name: Captura (los dispositivos de audio que tenga el runner)
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $taqui = "$env:RUNNER_TEMP/taqui-windows/taqui.exe"
+          Get-Service Audiosrv, AudioEndpointBuilder | Format-Table Name, Status
+          Start-Service Audiosrv -ErrorAction SilentlyContinue
+          & $taqui --etapa dispositivos | Out-Host
+          $salida = "$env:RUNNER_TEMP/grabacion-prueba"
+          & $taqui --etapa grabar --salida $salida --duracion 6 --tono | Out-Host
+          "código de grabar: $LASTEXITCODE"
+          Get-ChildItem $salida -ErrorAction SilentlyContinue | Out-Host
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: taqui-windows

@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <map>
 #include <optional>
+#include <mutex>
 #include <thread>
+#include <utility>
 
 #include "audio/captura.h"
 #include "audio/ingesta.h"
@@ -340,7 +342,10 @@ class OrdenesPorLaEntrada {
 public:
     std::vector<audio::Orden> leer() {
         std::vector<audio::Orden> ordenes;
-#ifndef _WIN32
+#ifdef _WIN32
+        // No se puede mirar la entrada sin esperar: la lee el hilo que vigila el cierre (ver `cortar_cuando_se_cierre_la_entrada`).
+        pendiente_ += leido_de_la_entrada();
+#else
         pollfd entrada{0, POLLIN, 0};
         while (abierta_ && poll(&entrada, 1, 0) > 0) {
             char tanda[256];
@@ -350,11 +355,11 @@ public:
             else
                 pendiente_.append(tanda, static_cast<std::size_t>(n));
         }
+#endif
         for (auto fin = pendiente_.find('\n'); fin != std::string::npos; fin = pendiente_.find('\n')) {
             if (const auto orden = entender_orden(pendiente_.substr(0, fin))) ordenes.push_back(*orden);
             pendiente_.erase(0, fin + 1);
         }
-#endif
         return ordenes;
     }
 
@@ -381,6 +386,9 @@ void grabar(const Pedido& p, std::ostream& salida) {
     pedido.hora = hora_local;
     pedido.cortar = [] { return corte_pedido != 0; };
     pedido.avisar = [&](const std::string& aviso) { salida << aviso << std::endl; };
+#ifdef _WIN32
+    if (p.controles) cortar_cuando_se_cierre_la_entrada([] {});  // para que alguien lea las órdenes que llegan
+#endif
     OrdenesPorLaEntrada entrada;
     if (p.controles) pedido.ordenes = [&] { return entrada.leer(); };
     if (!p.avisado.empty()) pedido.consentimiento = consentimiento(p.avisado);
@@ -434,21 +442,64 @@ void correr_sobre_la_reunion(const Pedido& p, std::ostream& salida) {
 
 }  // namespace
 
+namespace {
+
+struct LecturaDeLaEntrada {
+    std::mutex candado;
+    bool leyendo = false;
+    std::vector<std::function<void()>> avisos;
+    std::string llegado;
+};
+
+LecturaDeLaEntrada& lectura() {
+    static LecturaDeLaEntrada unica;
+    return unica;
+}
+
+constexpr std::size_t tope_de_lo_llegado = 64 * 1024;  // lo que nadie pide no tiene que crecer sin fin
+
+}  // namespace
+
 void cortar_cuando_se_cierre_la_entrada(std::function<void()> alcerrar) {
+    auto& l = lectura();
+    {
+        const std::lock_guard<std::mutex> guardia(l.candado);
+        l.avisos.push_back(std::move(alcerrar));
+        if (l.leyendo) return;
+        l.leyendo = true;
+    }
     // Se lee con el sistema y no con `std::cin`: en Windows un hilo bloqueado en la biblioteca de C traba el cierre del proceso.
-    std::thread([alcerrar = std::move(alcerrar)] {
+    std::thread([] {
+        auto& l = lectura();
         char tanda[256];
 #ifdef _WIN32
         const HANDLE entrada = GetStdHandle(STD_INPUT_HANDLE);
-        DWORD leidos = 0;
-        while (ReadFile(entrada, tanda, sizeof tanda, &leidos, nullptr) && leidos > 0) {
-        }
+        const auto leer = [&]() -> long {
+            DWORD leidos = 0;
+            return ReadFile(entrada, tanda, sizeof tanda, &leidos, nullptr) ? static_cast<long>(leidos) : -1;
+        };
 #else
-        while (read(0, tanda, sizeof tanda) > 0) {
-        }
+        const auto leer = [&]() -> long { return static_cast<long>(read(0, tanda, sizeof tanda)); };
 #endif
-        alcerrar();
+        for (long n = leer(); n > 0; n = leer()) {
+            const std::lock_guard<std::mutex> guardia(l.candado);
+            l.llegado.append(tanda, static_cast<std::size_t>(n));
+            if (l.llegado.size() > tope_de_lo_llegado) l.llegado.erase(0, l.llegado.size() - tope_de_lo_llegado);
+        }
+        std::vector<std::function<void()>> avisar;
+        {
+            const std::lock_guard<std::mutex> guardia(l.candado);
+            avisar.swap(l.avisos);
+            l.leyendo = false;
+        }
+        for (const auto& aviso : avisar) aviso();
     }).detach();
+}
+
+std::string leido_de_la_entrada() {
+    auto& l = lectura();
+    const std::lock_guard<std::mutex> guardia(l.candado);
+    return std::exchange(l.llegado, {});
 }
 
 int correr_etapa(const std::vector<std::string>& argumentos, std::ostream& salida, std::ostream& errores) {

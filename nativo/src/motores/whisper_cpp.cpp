@@ -25,7 +25,11 @@ void registrar(ggml_log_level nivel, const char* texto, void*) {
 
 void callar() {
     // Ante un fallo interno ggml lanza gdb para escribir una traza: se apaga.
+#ifdef _WIN32
+    _putenv_s("GGML_NO_BACKTRACE", "1");
+#else
     setenv("GGML_NO_BACKTRACE", "1", 0);
+#endif
     errores_registrados.clear();
     whisper_log_set(registrar, nullptr);
     ggml_log_set(registrar, nullptr);

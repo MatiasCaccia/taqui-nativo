@@ -1,4 +1,5 @@
-// El motor que pasó la prueba E3: miniaudio sobre PulseAudio, 48 kHz por fuente, remuestreado a 16 kHz y mezclado.
+// El motor que pasó la prueba E3: miniaudio sobre PulseAudio (en Windows, WASAPI, con el sonido del sistema por
+// «loopback»), 48 kHz por fuente, remuestreado a 16 kHz y mezclado.
 #include "audio/captura.h"
 
 #include <miniaudio.h>
@@ -46,15 +47,33 @@ double reloj() { return std::chrono::duration<double>(std::chrono::steady_clock:
 
 double milesimas(double segundos) { return std::round(segundos * 1000) / 1000; }
 
+constexpr const char* sufijo_monitor = ".monitor";
+
+/// El id de un dispositivo como texto UTF-8.
+std::string texto_de(const ma_device_id& id) {
+#ifdef _WIN32
+    return en_utf8(fs::path(std::wstring(id.wasapi)));
+#else
+    return id.pulse;
+#endif
+}
+
 struct Contexto {
     ma_context ma{};
     Contexto() {
+#ifdef _WIN32
+        const ma_backend solo[] = {ma_backend_wasapi};  // el sonido del sistema es el «loopback» de una salida
+        ma_context_config pedido = ma_context_config_init();
+        if (ma_context_init(solo, 1, &pedido, &ma) != MA_SUCCESS)
+            throw ErrorAudio("No se pudo iniciar el audio de Windows (WASAPI).");
+#else
         const ma_backend solo[] = {ma_backend_pulseaudio};  // sin él no hay monitor de la salida
         ma_context_config pedido = ma_context_config_init();
         pedido.pulse.pApplicationName = "Taquí";
         pedido.pulse.tryAutoSpawn = MA_FALSE;
         if (ma_context_init(solo, 1, &pedido, &ma) != MA_SUCCESS)
-            throw ErrorAudio("No hay un servidor de sonido PulseAudio o PipeWire. Grabar funciona solo en Linux.");
+            throw ErrorAudio("No hay un servidor de sonido PulseAudio o PipeWire. Grabar funciona solo en Linux y Windows.");
+#endif
     }
     ~Contexto() { ma_context_uninit(&ma); }
     Contexto(const Contexto&) = delete;
@@ -66,10 +85,15 @@ struct Contexto {
         if (ma_context_get_devices(&ma, &salidas, &cuantas_salidas, &entradas, &cuantas_entradas) != MA_SUCCESS)
             throw ErrorAudio("No se pudieron listar los dispositivos de audio.");
         std::vector<Dispositivo> lista;
-        for (ma_uint32 i = 0; i < cuantas_salidas; ++i)
-            lista.push_back({salidas[i].id.pulse, salidas[i].name, false, salidas[i].isDefault != 0});
+        for (ma_uint32 i = 0; i < cuantas_salidas; ++i) {
+            lista.push_back({texto_de(salidas[i].id), salidas[i].name, false, salidas[i].isDefault != 0});
+#ifdef _WIN32
+            // Como en PulseAudio, lo que suena por cada salida figura entre las entradas con el sufijo «.monitor».
+            lista.push_back({texto_de(salidas[i].id) + sufijo_monitor, std::string("Monitor de ") + salidas[i].name, true, false});
+#endif
+        }
         for (ma_uint32 i = 0; i < cuantas_entradas; ++i)
-            lista.push_back({entradas[i].id.pulse, entradas[i].name, true, entradas[i].isDefault != 0});
+            lista.push_back({texto_de(entradas[i].id), entradas[i].name, true, entradas[i].isDefault != 0});
         return lista;
     }
 };
@@ -77,7 +101,12 @@ struct Contexto {
 ma_device_id id_de(const std::string& id) {
     ma_device_id salida;
     std::memset(&salida, 0, sizeof salida);
+#ifdef _WIN32
+    const std::wstring ancho = desde_utf8(id).wstring();
+    std::memcpy(salida.wasapi, ancho.data(), std::min(ancho.size(), std::size(salida.wasapi) - 1) * sizeof(wchar_t));
+#else
     std::memcpy(salida.pulse, id.data(), std::min(id.size(), sizeof salida.pulse - 1));
+#endif
     return salida;
 }
 
@@ -151,8 +180,16 @@ struct Fuente {
             dispositivo = como_se_llama;
             cola.reserve(cola_maxima);
         }
+        // En Windows lo que suena por una salida se captura abriéndola como «loopback»: el id es el de la salida.
+        const std::string sufijo = sufijo_monitor;
+        const bool es_monitor = id.size() > sufijo.size() && id.ends_with(sufijo);
+#ifdef _WIN32
+        ma_device_id pedido_id = id_de(es_monitor ? id.substr(0, id.size() - sufijo.size()) : id);
+        ma_device_config pedido = ma_device_config_init(es_monitor ? ma_device_type_loopback : ma_device_type_capture);
+#else
         ma_device_id pedido_id = id_de(id);
         ma_device_config pedido = ma_device_config_init(ma_device_type_capture);
+#endif
         pedido.capture.pDeviceID = &pedido_id;  // con id, PipeWire no la mueve sola: de eso se encarga el vigía
         pedido.capture.format = ma_format_f32;
         pedido.capture.channels = 2;
@@ -160,7 +197,10 @@ struct Fuente {
         pedido.periodSizeInMilliseconds = 20;
         pedido.dataCallback = &Fuente::recibir;
         pedido.pUserData = this;
+#ifndef _WIN32
         pedido.pulse.pStreamNameCapture = cual;
+#endif
+        static_cast<void>(es_monitor);
         if (ma_device_init(&contexto.ma, &pedido, &aparato) != MA_SUCCESS)
             throw ErrorAudio("No se pudo abrir " + como_se_llama + " (" + cual + ").");
         con_aparato = true;
@@ -512,7 +552,14 @@ Capturado capturar(const PedidoDeCaptura& pedido) {
     fuentes[0].abrir(contexto, "mic", destinos[0].id, destinos[0].nombre);
     fuentes[1].abrir(contexto, "sistema", destinos[1].id, destinos[1].nombre);
     std::unique_ptr<Tono> tono;
-    if (pedido.tono) {
+#ifdef _WIN32
+    // El «loopback» de WASAPI no entrega nada mientras la salida está en silencio, y sin audio la fuente se daría por
+    // cortada. Una salida abierta que reproduce silencio mantiene el flujo.
+    constexpr bool mantener_la_salida = true;
+#else
+    constexpr bool mantener_la_salida = false;
+#endif
+    if (pedido.tono || mantener_la_salida) {
         tono = std::make_unique<Tono>();
         tono->abrir(contexto);
     }
@@ -609,7 +656,7 @@ Capturado capturar(const PedidoDeCaptura& pedido) {
                     }
                 }
             }
-            if (tono && !tono->disparado.load() && ahora - empieza >= tono_a_los_s) tono->disparado.store(true);
+            if (tono && pedido.tono && !tono->disparado.load() && ahora - empieza >= tono_a_los_s) tono->disparado.store(true);
             if (pedido.ordenes)
                 mezclador.aplicar(pedido.ordenes(), static_cast<double>(wav.muestras()) / frecuencia_hz, mezcla);
             wav.escribir(mezcla.sacar(!seguir));

@@ -1,5 +1,6 @@
-// Grabar micrófono y sonido del sistema a un WAV que se escribe mientras se graba, con su reporte al lado. Solo Linux:
-// PulseAudio o PipeWire, con el monitor de la salida como fuente del sistema.
+// Grabar micrófono y sonido del sistema a un WAV que se escribe mientras se graba, con su reporte al lado. En Linux
+// con PulseAudio o PipeWire (el monitor de la salida es la fuente del sistema) y en Windows con WASAPI (el sistema es
+// el «loopback» de la salida; sus ids llevan el mismo sufijo «.monitor»).
 #pragma once
 
 #include <filesystem>

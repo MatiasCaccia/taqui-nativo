@@ -48,7 +48,9 @@ void anotar_ordenes(const fs::path& donde) {
         std::ofstream(donde, std::ios::binary | std::ios::app) << std::string(tanda, static_cast<std::size_t>(n));
     }
 #else
-    static_cast<void>(donde);
+    // Sin mirar la entrada sin esperar: la lee el hilo que vigila el cierre.
+    const std::string llegado = taqui::flujo::leido_de_la_entrada();
+    if (!llegado.empty()) std::ofstream(donde, std::ios::binary | std::ios::app) << llegado;
 #endif
 }
 

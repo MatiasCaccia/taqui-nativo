@@ -8,7 +8,7 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "TAQUI_AVISOS_SON_ERRORES": "ON" }
     },
     { "name": "desarrollo", "inherits": "base", "generator": "Ninja" },
-    { "name": "windows", "inherits": "base", "cacheVariables": { "TAQUI_APP": "ON" } }
+    { "name": "windows", "inherits": "base", "cacheVariables": { "TAQUI_APP": "ON", "TAQUI_WHISPER": "ON" } }
   ],
   "buildPresets": [
     { "name": "desarrollo", "configurePreset": "desarrollo" },

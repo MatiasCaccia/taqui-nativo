@@ -9,7 +9,7 @@ option(TAQUI_AVISOS_SON_ERRORES "Un aviso del compilador corta la compilación" 
 # La ventana necesita Qt. En Windows, por ahora, se compila y prueba solo lo demás.
 option(TAQUI_APP "Compila la ventana (Qt 6.8 o posterior)" ${UNIX})
 # Transcribir necesita compilar whisper.cpp con Vulkan. En Windows, por ahora, tampoco.
-option(TAQUI_WHISPER "Compila el motor de transcripción (whisper.cpp con Vulkan)" ${UNIX})
+option(TAQUI_WHISPER "Compila el motor de transcripción (whisper.cpp con Vulkan; en Windows pide el SDK de Vulkan)" ${UNIX})
 
 include(cmake/Dependencias.cmake)
 

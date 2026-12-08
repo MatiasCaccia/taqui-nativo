@@ -21,10 +21,6 @@ Item {
 
         property Item vista
 
-        function skipEnWindows(motivo) {
-            if (Qt.platform.os === "windows") skip(motivo)
-        }
-
         function init() {
             trabajo.cancelar()
             tryCompare(trabajo, "activo", false)
@@ -196,7 +192,6 @@ Item {
         function ordenes() { return banco.leer("ordenes.txt") }
 
         function test_el_volumen_se_mueve_con_las_flechas_y_vuelve_a_cero_con_la_tecla_0() {
-            skipEnWindows("el mezclador por la entrada falta en Windows (ticket 32)")
             grabarHastaQueLlegue()
             compare(cosa("valorMicrófono").text, "0,0 dB")
             irA("volumenMicrófono")
@@ -226,7 +221,6 @@ Item {
         }
 
         function test_silenciar_se_dice_con_texto_y_se_sigue_viendo_que_llega() {
-            skipEnWindows("el mezclador por la entrada falta en Windows (ticket 32)")
             grabarHastaQueLlegue()
             irA("silenciarMicrófono")
             keyClick(Qt.Key_Space)
@@ -242,7 +236,6 @@ Item {
         }
 
         function test_el_volumen_se_recuerda_en_la_siguiente_grabacion_y_el_silencio_no() {
-            skipEnWindows("el mezclador por la entrada falta en Windows (ticket 32)")
             grabarHastaQueLlegue()
             micro.ponerVolumen(0, -60)
             micro.silenciar(1, true)
