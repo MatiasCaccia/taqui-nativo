@@ -108,28 +108,30 @@ jobs:
           $ayuda = Get-Content "$env:RUNNER_TEMP/ayuda.out" -Raw
           if ($ayuda -notmatch "reuniones") { throw "--help no dice nada de las reuniones: $ayuda" }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/reuniones" | Out-Null
-          # Abre la ventana unos segundos con cierto entorno y dice si siguió viva (o con qué código se cayó).
-          function Abrir($nombre, $entorno) {
-            foreach ($k in $entorno.Keys) { Set-Item "env:$k" $entorno[$k] }
+          # Abre un programa unos segundos con cierto entorno y dice si siguió vivo (o con qué código se cayó).
+          function Abrir($nombre, $entorno, $programa = "$paquete/taqui.exe", $argumentos = @("--reuniones","$env:RUNNER_TEMP/reuniones")) {
+            $antes = @{}
+            foreach ($k in $entorno.Keys) { $antes[$k] = (Get-Item "env:$k" -ErrorAction SilentlyContinue).Value; Set-Item "env:$k" $entorno[$k] }
             $sal = "$env:RUNNER_TEMP/ventana-$nombre.out"; $err = "$env:RUNNER_TEMP/ventana-$nombre.err"
-            $p = Start-Process "$paquete/taqui.exe" -ArgumentList "--reuniones","$env:RUNNER_TEMP/reuniones" -PassThru -NoNewWindow -RedirectStandardOutput $sal -RedirectStandardError $err
+            $p = Start-Process $programa -ArgumentList $argumentos -PassThru -NoNewWindow -RedirectStandardOutput $sal -RedirectStandardError $err
             Start-Sleep -Seconds 8
             $sigue = -not $p.HasExited
             if ($sigue) { $p.Kill($true) }
-            foreach ($k in $entorno.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+            foreach ($k in $entorno.Keys) { if ($null -eq $antes[$k]) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } else { Set-Item "env:$k" $antes[$k] } }
             Write-Host "== ventana [$nombre]: $(if ($sigue) { 'sigue abierta a los 8 s' } else { 'se cayó, código ' + $p.ExitCode })"
             Get-Content $sal, $err -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { Write-Host "   $_" }
             return $sigue
           }
           $env:QT_DEBUG_PLUGINS = "0"
           $normal = Abrir "windows" @{}
-          # Para separar «la plataforma sin pantalla» de «los módulos QML del paquete»: la misma ventana con otras opciones.
-          $off = Get-ChildItem "$env:CMAKE_PREFIX_PATH/plugins/platforms/qoffscreen.dll" -ErrorAction SilentlyContinue
-          if ($off) { New-Item -ItemType Directory -Force "$paquete/platforms" | Out-Null; Copy-Item $off.FullName "$paquete/platforms/" }
-          $null = Abrir "offscreen" @{ QT_QPA_PLATFORM = "offscreen" }
-          $null = Abrir "estilo-fusion" @{ QT_QUICK_CONTROLS_STYLE = "Fusion" }
-          $null = Abrir "estilo-basic" @{ QT_QUICK_CONTROLS_STYLE = "Basic" }
-          $null = Abrir "qml-depurado" @{ QML_IMPORT_TRACE = "1" }
+          # Ventanas mínimas de QML con el «qml.exe» de Qt y la plataforma «windows», sin nada de taqui: si también se caen, es el runner.
+          $qtbin = "$env:CMAKE_PREFIX_PATH/bin"
+          "import QtQuick`nWindow { width: 200; height: 120; visible: true; color: 'steelblue'; Text { text: 'hola' } }" | Set-Content "$env:RUNNER_TEMP/minima.qml"
+          "import QtQuick`nimport QtQuick.Controls`nApplicationWindow { width: 200; height: 120; visible: true; Button { text: 'hola' } }" | Set-Content "$env:RUNNER_TEMP/controles.qml"
+          $conQt = @{ PATH = "$qtbin;$env:PATH"; QT_FORCE_STDERR_LOGGING = "1" }
+          $null = Abrir "minima-qml" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
+          $null = Abrir "minima-controles" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/controles.qml")
+          $null = Abrir "minima-qml-d3d" ($conQt + @{ QT_QUICK_BACKEND = "" }) "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
           if (-not $normal) { throw "la ventana se cerró sola (ver las variantes de arriba)" }
           "la ventana sigue abierta a los 8 s"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
