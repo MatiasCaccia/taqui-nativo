@@ -290,6 +290,19 @@ jobs:
           $estan = @($referencia | Where-Object { $obtenidas -contains $_ }).Count
           "palabras de la referencia que aparecen: $estan de $($referencia.Count)"
           if ($estan -lt 0.8 * $referencia.Count) { throw "la transcripción no se parece a lo leído" }
+          # Como lo lanza la ventana: con TAQUI_CORTE_POR_ENTRADA y la entrada abierta. Sin que nadie corte, tiene que terminar bien
+          # (los hijos no tienen entrada y no pueden heredar el corte: se cancelarían solos).
+          $psi = [Diagnostics.ProcessStartInfo]::new($taqui)
+          foreach ($a in @("--etapa", "procesar", "--reunion", "$env:RUNNER_TEMP/reunion-ventana", "$env:RUNNER_TEMP/reunion.wav", "--dispositivo", "cpu", "--motores", "$env:RUNNER_TEMP/motores")) { $psi.ArgumentList.Add($a) }
+          $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+          $psi.Environment["TAQUI_CORTE_POR_ENTRADA"] = "1"; $psi.Environment["TAQUI_HIJO"] = "1"
+          $v = [Diagnostics.Process]::Start($psi)
+          $vsal = $v.StandardOutput.ReadToEndAsync(); $verr = $v.StandardError.ReadToEndAsync()
+          if (-not $v.WaitForExit(300000)) { $v.Kill($true); throw "procesar como lo lanza la ventana no terminó en 5 min" }
+          Write-Host (($vsal.Result + $verr.Result) -split "`n" | Select-Object -Last 12 | Out-String)
+          "procesar con la entrada abierta (como la ventana): código $($v.ExitCode)"
+          if ($v.ExitCode -ne 0) { throw "procesar como lo lanza la ventana terminó con código $($v.ExitCode)" }
+          if (-not (Test-Path "$env:RUNNER_TEMP/reunion-ventana/transcription.json")) { throw "no quedó transcription.json" }
       - name: Cancelar mientras procesa (con el proceso hijo de por medio)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
