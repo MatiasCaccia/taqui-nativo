@@ -172,7 +172,7 @@ jobs:
           $t = Measure-Command { & $taqui --etapa transcribir --reunion $reunion --dispositivo cpu --motores $motores | Out-Host }
           if ($LASTEXITCODE -ne 0) { throw "transcribir terminó con código $LASTEXITCODE" }
           "transcribir en CPU: {0:N1} s" -f $t.TotalSeconds
-          $crudo = Get-Content "$reunion/transcription.json" -Raw -Encoding utf8
+          $crudo = Get-Content "$reunion/asr.json" -Raw -Encoding utf8
           $dicho = ([regex]::Matches($crudo, '"text"\s*:\s*"((?:[^"\\]|\\.)*)"') | ForEach-Object { [regex]::Unescape($_.Groups[1].Value) }) -join " "
           "texto: $dicho"
           function Palabras($texto) { ($texto.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{M}','' -replace '[^a-z0-9 ]',' ') -split '\s+' | Where-Object { $_ } }
@@ -182,6 +182,7 @@ jobs:
           "palabras de la referencia que aparecen: $estan de $($referencia.Count)"
           if ($estan -lt 0.8 * $referencia.Count) { throw "la transcripción no se parece a lo leído" }
       - name: Captura (los dispositivos de audio que tenga el runner)
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
         continue-on-error: true
         run: |
