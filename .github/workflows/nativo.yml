@@ -200,7 +200,11 @@ jobs:
               $accion = New-ScheduledTaskAction -Execute $programa -Argument ($argumentos -join " ")
               Register-ScheduledTask -TaskName $tarea -Action $accion -User "$env:COMPUTERNAME\$nombre" -Password $plano -RunLevel Limited | Out-Null
               Start-ScheduledTask -TaskName $tarea
-              for ($i = 0; $i -lt 120 -and (Get-ScheduledTask -TaskName $tarea).State -ne "Ready"; $i++) { Start-Sleep -Seconds 1 }
+              # Recién registrada la tarea figura «Ready» y con resultado 267011 («todavía no corrió»): hay que esperar a que corra.
+              for ($i = 0; $i -lt 180; $i++) {
+                Start-Sleep -Seconds 1
+                if ((Get-ScheduledTaskInfo -TaskName $tarea).LastTaskResult -ne 267011 -and (Get-ScheduledTask -TaskName $tarea).State -ne "Running") { break }
+              }
               $resultado = (Get-ScheduledTaskInfo -TaskName $tarea).LastTaskResult
               Unregister-ScheduledTask -TaskName $tarea -Confirm:$false
               Write-Host "  tarea programada como ${nombre}: resultado $resultado"
