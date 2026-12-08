@@ -132,8 +132,8 @@ jobs:
           $null = Abrir "minima-qml" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
           $null = Abrir "minima-controles" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/controles.qml")
           # La sospecha: los diálogos de archivos y carpetas (FileDialog/FolderDialog) piden al sistema su diálogo nativo al crearse; con «offscreen» no.
-          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; FolderDialog { id: c }; FileDialog { id: f }; Text { text: 'dialogos' } }" | Set-Content "$env:RUNNER_TEMP/dialogos.qml"
-          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; FolderDialog { id: c; }; Text { text: 'carpeta' } }" | Set-Content "$env:RUNNER_TEMP/carpeta.qml"
+          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; `n  FolderDialog { id: c }`n  FileDialog { id: f }`n  Text { text: 'dialogos' }`n}" | Set-Content "$env:RUNNER_TEMP/dialogos.qml"
+          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; `n  FolderDialog { id: c }`n  Text { text: 'carpeta' }`n}" | Set-Content "$env:RUNNER_TEMP/carpeta.qml"
           $null = Abrir "minima-dialogos" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/dialogos.qml")
           $null = Abrir "minima-carpeta" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/carpeta.qml")
           # Quién se cayó y dónde, según el registro de Windows.
