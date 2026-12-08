@@ -125,7 +125,7 @@ jobs:
           }
           $env:QT_DEBUG_PLUGINS = "0"; $env:TAQUI_AVISO_DE_CAIDA = "1"
           $normal = Abrir "windows" @{}
-          if (-not $normal) { throw "la ventana se cerró sola (ver las variantes de arriba)" }
+          if (-not $normal) { throw "la ventana se cerró sola (la pila está arriba)" }
           "la ventana sigue abierta a los 8 s"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
