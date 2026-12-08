@@ -131,7 +131,13 @@ jobs:
           $conQt = @{ PATH = "$qtbin;$env:PATH"; QT_FORCE_STDERR_LOGGING = "1" }
           $null = Abrir "minima-qml" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
           $null = Abrir "minima-controles" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/controles.qml")
-          $null = Abrir "minima-qml-d3d" ($conQt + @{ QT_QUICK_BACKEND = "" }) "$qtbin/qml.exe" @("$env:RUNNER_TEMP/minima.qml")
+          # La sospecha: los diálogos de archivos y carpetas (FileDialog/FolderDialog) piden al sistema su diálogo nativo al crearse; con «offscreen» no.
+          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; FolderDialog { id: c }; FileDialog { id: f }; Text { text: 'dialogos' } }" | Set-Content "$env:RUNNER_TEMP/dialogos.qml"
+          "import QtQuick`nimport QtQuick.Dialogs`nWindow { width: 200; height: 120; visible: true; FolderDialog { id: c; }; Text { text: 'carpeta' } }" | Set-Content "$env:RUNNER_TEMP/carpeta.qml"
+          $null = Abrir "minima-dialogos" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/dialogos.qml")
+          $null = Abrir "minima-carpeta" $conQt "$qtbin/qml.exe" @("$env:RUNNER_TEMP/carpeta.qml")
+          # Quién se cayó y dónde, según el registro de Windows.
+          Get-WinEvent -FilterHashtable @{ LogName = "Application"; Id = 1000 } -MaxEvents 6 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== evento: $($_.Message -replace '\s+',' ')" }
           if (-not $normal) { throw "la ventana se cerró sola (ver las variantes de arriba)" }
           "la ventana sigue abierta a los 8 s"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
