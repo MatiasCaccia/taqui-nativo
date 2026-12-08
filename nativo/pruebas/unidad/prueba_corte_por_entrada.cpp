@@ -43,6 +43,7 @@ TEST_CASE("Lo que llega por la entrada queda para leerlo aparte y se lee una sol
     REQUIRE(dup2(tubo[0], 0) == 0);
     close(tubo[0]);
 
+    taqui::flujo::leido_de_la_entrada();  // lo que dejó la prueba anterior, que usa el mismo estado del proceso
     taqui::flujo::cortar_cuando_se_cierre_la_entrada([] {});
     REQUIRE(write(tubo[1], "volumen mic -3\n", 15) == 15);
     std::string llegado;

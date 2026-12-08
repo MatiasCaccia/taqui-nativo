@@ -134,10 +134,78 @@ jobs:
           $normal = Abrir "windows" @{}
           if (-not $normal) { throw "la ventana se cerró sola (la pila está arriba)" }
           "la ventana sigue abierta a los 8 s"
+      - name: Instalador por usuario (Inno Setup), instalación y apertura
+        timeout-minutes: 15
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command ISCC -ErrorAction Stop).Source }
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^project\(taqui VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $paquete = ("$env:RUNNER_TEMP/taqui-windows") -replace '/', '\'
+          $salida = ("$env:RUNNER_TEMP/instalador") -replace '/', '\'
+          $licencias = (Resolve-Path licencias).Path
+          & $iscc "/DPaquete=$paquete" "/DVersion=$version" "/DLicencias=$licencias" "/O$salida" empaquetado/windows/taqui.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC terminó con código $LASTEXITCODE" }
+          $setup = Get-ChildItem $salida -Filter *.exe | Select-Object -First 1
+          "instalador: {0}, {1:N1} MiB, SHA-256 {2}" -f $setup.Name, ($setup.Length / 1MB), (Get-FileHash $setup.FullName).Hash
+          # Se instala con el usuario del runner, que es administrador: lo que se comprueba es que el instalador no lo use.
+          $clave = "Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B5C1A-3D5F-4B6C-9B53-7A1D2C1F4E90}_is1"
+          $dir = "$env:LOCALAPPDATA\Programs\Taqui"
+          $registro = "$env:RUNNER_TEMP\instalacion.log"
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$registro" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content $registro -Tail 40; throw "el instalador terminó con código $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\taqui.exe")) { Get-Content $registro -Tail 40; throw "no quedó $dir\taqui.exe" }
+          "instalado en {0}: {1} archivos, {2:N0} MiB" -f $dir, (Get-ChildItem $dir -Recurse -File).Count, ((Get-ChildItem $dir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem "$dir\licencias" | ForEach-Object { "licencia: $($_.Name)" }
+          if (Test-Path "$dir\*.pdb") { throw "el instalador no debería traer .pdb" }
+          if (-not (Test-Path "HKCU:\$clave")) { throw "falta la entrada de desinstalación del usuario" }
+          if ((Test-Path "HKLM:\$clave") -or (Test-Path "HKLM:\Software\WOW6432Node\$clave")) { throw "el instalador escribió en HKLM" }
+          $atajo = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter "Taqu*.lnk" -ErrorAction SilentlyContinue
+          if (-not $atajo) { throw "falta el acceso del menú Inicio" }
+          "entrada del usuario (HKCU), nada en HKLM, acceso: $($atajo.Name)"
+          "TAQUI_INSTALADO=$dir\taqui.exe" >> $env:GITHUB_ENV
+          # La ventana, desde lo instalado y sin Qt en el PATH.
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
+          $env:QT_QUICK_BACKEND = "software"; $env:TAQUI_AVISO_DE_CAIDA = "1"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/reuniones-instalado" | Out-Null
+          $sal = "$env:RUNNER_TEMP/instalado.out"; $err = "$env:RUNNER_TEMP/instalado.err"
+          $v = Start-Process "$dir\taqui.exe" -ArgumentList "--reuniones", "$env:RUNNER_TEMP/reuniones-instalado" -PassThru -NoNewWindow -RedirectStandardOutput $sal -RedirectStandardError $err
+          Start-Sleep -Seconds 8
+          $sigue = -not $v.HasExited
+          if ($sigue) { $v.Kill($true) }
+          Get-Content $sal, $err -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host "   $_" }
+          if (-not $sigue) { throw "la ventana instalada se cerró sola, código $($v.ExitCode)" }
+          "la ventana instalada sigue abierta a los 8 s"
+      - name: Instalar y desinstalar sin ser administrador
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $publica = "C:\Users\Public\taqui-prueba"; New-Item -ItemType Directory -Force $publica | Out-Null
+          Copy-Item (Get-ChildItem "$env:RUNNER_TEMP/instalador" -Filter *.exe | Select-Object -First 1).FullName "$publica\setup.exe"
+          $nombre = "taquisinadmin"
+          $clave = ConvertTo-SecureString ([guid]::NewGuid().ToString("N") + "Aa1!") -AsPlainText -Force
+          New-LocalUser -Name $nombre -Password $clave -AccountNeverExpires | Out-Null
+          try {
+            "administradores del equipo: " + ((Get-LocalGroupMember -Group Administrators).Name -join ", ")
+            $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$nombre", $clave)
+            $dir = "C:\Users\$nombre\AppData\Local\Programs\Taqui"
+            $p = Start-Process "$publica\setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$publica\instalacion.log" -Credential $cred -LoadUserProfile -WorkingDirectory $publica -PassThru -Wait
+            "instalador como $nombre (no es administrador): código $($p.ExitCode)"
+            if (Test-Path "$publica\instalacion.log") { Get-Content "$publica\instalacion.log" -Tail 8 }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\taqui.exe")) { throw "no se instaló sin ser administrador" }
+            "instalado sin administrador en ${dir}: " + (Get-ChildItem $dir -Recurse -File).Count + " archivos"
+            $p = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Credential $cred -LoadUserProfile -WorkingDirectory $publica -PassThru -Wait
+            for ($i = 0; $i -lt 60 -and (Test-Path "$dir\taqui.exe"); $i++) { Start-Sleep -Seconds 1 }
+            if (Test-Path "$dir\taqui.exe") { throw "no se desinstaló" }
+            "desinstalado sin administrador"
+          } finally {
+            Remove-LocalUser -Name $nombre -ErrorAction SilentlyContinue
+          }
       - name: Motores y separación de voces en CPU
         timeout-minutes: 25
         run: |
-          $taqui = "$env:RUNNER_TEMP/taqui-windows/taqui.exe"
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"  # lo que corre tiene que traer su Qt
+          $taqui = $env:TAQUI_INSTALADO
           $motores = "$env:RUNNER_TEMP/motores"
           $t = Measure-Command { & $taqui --etapa instalar --motores $motores | Out-Host }
           if ($LASTEXITCODE -ne 0) { throw "instalar terminó con código $LASTEXITCODE" }
@@ -158,6 +226,7 @@ jobs:
             $voz.SetOutputToWaveFile($parte); $voz.Speak($textos[$i]); $voz.SetOutputToNull()
             $partes += $parte
           }
+          ($textos -join " ") | Set-Content "$env:RUNNER_TEMP/referencia.txt" -Encoding utf8
           $lista = "$env:RUNNER_TEMP/partes.txt"
           ($partes | ForEach-Object { "file '" + ($_ -replace '\\','/') + "'" }) | Set-Content $lista
           ffmpeg -y -loglevel error -f concat -safe 0 -i $lista -ar 16000 -ac 1 "$env:RUNNER_TEMP/reunion.wav"
@@ -181,12 +250,77 @@ jobs:
           $estan = @($referencia | Where-Object { $obtenidas -contains $_ }).Count
           "palabras de la referencia que aparecen: $estan de $($referencia.Count)"
           if ($estan -lt 0.8 * $referencia.Count) { throw "la transcripción no se parece a lo leído" }
+      - name: Procesar una reunión de punta a punta con lo instalado
+        timeout-minutes: 15
+        run: |
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
+          $taqui = $env:TAQUI_INSTALADO
+          $reunion = "$env:RUNNER_TEMP/reunion-procesar"
+          $t = Measure-Command { & $taqui --etapa procesar --reunion $reunion "$env:RUNNER_TEMP/reunion.wav" --dispositivo cpu --motores "$env:RUNNER_TEMP/motores" | Out-Host }
+          if ($LASTEXITCODE -ne 0) { throw "procesar terminó con código $LASTEXITCODE" }
+          "procesar en CPU, de punta a punta: {0:N1} s" -f $t.TotalSeconds
+          Get-ChildItem $reunion -Recurse -File | ForEach-Object { $_.FullName.Substring($reunion.Length) }
+          if (-not (Test-Path "$reunion/transcription.json")) { throw "no quedó transcription.json" }
+          $hablantes = [regex]::Matches((Get-Content "$reunion/diarization.json" -Raw -Encoding utf8), '"speaker"\s*:\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+          "hablantes detectados: $($hablantes.Count) ($($hablantes -join ', '))"
+          if ($hablantes.Count -lt 2) { throw "se leyó con dos voces y se detectó menos de dos hablantes" }
+          $crudo = Get-Content "$reunion/asr.json" -Raw -Encoding utf8
+          $dicho = ([regex]::Matches($crudo, '"text"\s*:\s*"((?:[^"\\]|\\.)*)"') | ForEach-Object { [regex]::Unescape($_.Groups[1].Value) }) -join " "
+          function Palabras($texto) { ($texto.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD) -replace '\p{M}','' -replace '[^a-z0-9 ]',' ') -split '\s+' | Where-Object { $_ } }
+          $referencia = Palabras (Get-Content "$env:RUNNER_TEMP/referencia.txt" -Raw -Encoding utf8)
+          $obtenidas = Palabras $dicho
+          $estan = @($referencia | Where-Object { $obtenidas -contains $_ }).Count
+          "palabras de la referencia que aparecen: $estan de $($referencia.Count)"
+          if ($estan -lt 0.8 * $referencia.Count) { throw "la transcripción no se parece a lo leído" }
+      - name: Cancelar mientras procesa (con el proceso hijo de por medio)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"
+          $taqui = $env:TAQUI_INSTALADO
+          $motores = "$env:RUNNER_TEMP/motores"
+          # Una reunión larga (6 veces la de prueba) para que haya tiempo de cortar a mitad.
+          ffmpeg -y -loglevel error -stream_loop 5 -i "$env:RUNNER_TEMP/reunion.wav" -c copy "$env:RUNNER_TEMP/larga.wav"
+          # Corta cerrando la entrada, que es lo que hace la ventana en Windows, y mide cuánto tarda en irse todo.
+          function Cancelar($nombre, $argumentos, $hasta_ver, $espera, $maximo) {
+            $psi = [Diagnostics.ProcessStartInfo]::new($taqui)
+            foreach ($a in $argumentos) { $psi.ArgumentList.Add($a) }
+            $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.Environment["TAQUI_CORTE_POR_ENTRADA"] = "1"
+            $p = [Diagnostics.Process]::Start($psi)
+            $sal = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+            $reloj = [Diagnostics.Stopwatch]::StartNew()
+            if ($hasta_ver) { while (-not $p.HasExited -and $reloj.Elapsed.TotalSeconds -lt 90 -and -not (Get-Process $hasta_ver -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 50 } }
+            else { Start-Sleep -Seconds $espera }
+            if ($p.HasExited) { Write-Host "[$nombre] terminó antes de poder cortar (código $($p.ExitCode)): no se probó"; return $false }
+            Write-Host ("[$nombre] cortando a los {0:N1} s" -f $reloj.Elapsed.TotalSeconds)
+            $corte = [Diagnostics.Stopwatch]::StartNew()
+            $p.StandardInput.Close()
+            $salio = $p.WaitForExit($maximo * 1000)
+            $tardo = $corte.Elapsed.TotalSeconds
+            Start-Sleep -Milliseconds 500
+            $quedan = @(Get-Process speakrs, taqui -ErrorAction SilentlyContinue)
+            Write-Host ("[$nombre] salió: $salio, en {0:N2} s, código $(if ($salio) { $p.ExitCode } else { '-' }); procesos que quedan: $($quedan.Count) $(($quedan | ForEach-Object { $_.ProcessName + ' ' + $_.Id }) -join ', ')" -f $tardo)
+            $quedan | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (-not $salio) { $p.Kill($true); $null = $p.WaitForExit(10000) }
+            Write-Host (($sal.Result + $err.Result) -split "`n" | Select-Object -Last 6 | Out-String)
+            return ($salio -and $quedan.Count -eq 0)
+          }
+          $reunion = "$env:RUNNER_TEMP/reunion-prueba"
+          $antes = (Get-FileHash "$reunion/asr.json").Hash
+          $a = Cancelar "procesar, en la separación de voces" @("--etapa", "procesar", "--reunion", "$env:RUNNER_TEMP/reunion-larga", "$env:RUNNER_TEMP/larga.wav", "--dispositivo", "cpu", "--motores", $motores) "speakrs" 0 20
+          $b = Cancelar "transcribir, a mitad" @("--etapa", "transcribir", "--reunion", $reunion, "--dispositivo", "cpu", "--motores", $motores) $null 8 20
+          $intacto = (Get-FileHash "$reunion/asr.json").Hash -eq $antes
+          "el asr.json anterior sigue igual: $intacto"
+          if (-not ($a -and $b -and $intacto)) { throw "la cancelación no salió limpia: procesar=$a transcribir=$b asr.json intacto=$intacto" }
       - name: Captura (los dispositivos de audio que tenga el runner)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         continue-on-error: true
         run: |
-          $taqui = "$env:RUNNER_TEMP/taqui-windows/taqui.exe"
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "qt" }) -join ";"  # lo que corre tiene que traer su Qt
+          $taqui = $env:TAQUI_INSTALADO
           Get-Service Audiosrv, AudioEndpointBuilder | Format-Table Name, Status
           Start-Service Audiosrv -ErrorAction SilentlyContinue
           & $taqui --etapa dispositivos | Out-Host
@@ -194,6 +328,29 @@ jobs:
           & $taqui --etapa grabar --salida $salida --duracion 6 --tono | Out-Host
           "código de grabar: $LASTEXITCODE"
           Get-ChildItem $salida -ErrorAction SilentlyContinue | Out-Host
+      - name: Desinstalar (lo propio del usuario no se toca)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Taqui"
+          $clave = "Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B5C1A-3D5F-4B6C-9B53-7A1D2C1F4E90}_is1"
+          # Lo del usuario vive fuera de la carpeta de instalación: tiene que sobrevivir.
+          $marca = "$env:LOCALAPPDATA\taqui\motores\marca.txt"
+          New-Item -ItemType Directory -Force (Split-Path $marca) | Out-Null; "dato del usuario" | Set-Content $marca
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\taqui.exe"); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $dir) { "quedó en la carpeta: " + ((Get-ChildItem $dir -Recurse -File).Name -join ", ") } else { "la carpeta de instalación ya no está" }
+          if (Test-Path "$dir\taqui.exe") { throw "taqui.exe sigue después de desinstalar" }
+          if (Test-Path "HKCU:\$clave") { throw "sigue la entrada de desinstalación" }
+          if (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Filter "Taqu*.lnk" -ErrorAction SilentlyContinue) { throw "sigue el acceso del menú Inicio" }
+          if (-not (Test-Path $marca)) { throw "la desinstalación borró datos del usuario" }
+          Remove-Item $marca
+          "desinstalado: sin archivos, sin entrada, sin acceso, y los datos del usuario siguen"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: taqui-instalador
+          path: ${{ runner.temp }}/instalador
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: taqui-windows

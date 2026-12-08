@@ -36,7 +36,7 @@ Todo lo compilado y descargado queda **fuera del repo**, en `taqui-build/`, al l
 
 **Exportar y borrar** muestra qué se va a guardar, qué se borra y qué se conserva, y recién al confirmar lo hace, con las reglas de [`--etapa exportar`](#exportar-y-borrar-el-audio). En una reunión larga revisar, borrar y guardar nombres tardan unos segundos: la ventana sigue respondiendo y avisa «Trabajando…»; si se cierra en medio de un borrado, el programa lo termina antes de salir. En **Ajustes** están el tema, la carpeta de las reuniones nuevas, con qué procesar (automático, placa o procesador) y «Acerca de», con las licencias. La carpeta mirada y el tema quedan recordados. Los motores y modelos se instalan una vez, con [`--etapa instalar`](#instalar-los-motores-y-modelos); si faltan, la ventana lo avisa arriba y muestra el comando.
 
-Qt se usa solo en Linux por ahora: en Windows la opción `TAQUI_APP` queda apagada y se prueba lo demás.
+La ventana también compila y abre en Windows (preset `windows`, con `TAQUI_APP` encendida); ver [Instalar en Windows](#instalar-en-windows).
 
 ## Instalar (AppImage)
 
@@ -47,6 +47,12 @@ chmod +x Taqui-0.1.0-x86_64.AppImage && ./Taqui-0.1.0-x86_64.AppImage
 ```
 
 Necesita lo que trae cualquier escritorio (OpenGL, `libxkbcommon`, `fontconfig`, D-Bus) y FUSE para montarse; sin FUSE, `--appimage-extract-and-run`. Para importar audio hace falta `ffmpeg` instalado. Los motores y modelos se instalan una vez con `./Taqui-<versión>-x86_64.AppImage --etapa instalar` ([Instalar los motores y modelos](#instalar-los-motores-y-modelos)). Qt viaja suelto y se puede cambiar: [licencias/Qt.txt](licencias/Qt.txt). Para armarlo acá: `QMAKE=<qmake6 de Qt 6.8> empaquetado/appimage/armar.sh <carpeta de compilación> <salida>`; para probarlo en una máquina limpia, `empaquetado/appimage/probar.sh <AppImage>`.
+
+## Instalar en Windows
+
+Windows 10 o posterior, 64 bits. El instalador (`Taqui-<versión>-x64-instalador.exe`, de Inno Setup) es **por usuario**: no pide permisos de administrador, deja el programa en `%LOCALAPPDATA%\Programs\Taqui`, agrega un acceso en el menú Inicio y su entrada en «Aplicaciones instaladas» del usuario. **No está firmado**: SmartScreen avisa de un editor desconocido («Más información», «Ejecutar de todas formas»). Lo arma la CI ([nativo.yml](../.github/workflows/nativo.yml)) y lo deja como artefacto `taqui-instalador`; para armarlo acá, con el paquete ya desplegado con `windeployqt`: `ISCC /DPaquete=<carpeta> /DVersion=<x.y.z> empaquetado\windows\taqui.iss`.
+
+Hace falta **FFmpeg en el `PATH`** para importar audio (`winget install Gyan.FFmpeg` o `choco install ffmpeg`): no viaja adentro, igual que en el AppImage. Los motores y modelos se instalan una vez con `taqui --etapa instalar` y viven en `%LOCALAPPDATA%\taqui\motores`, fuera de la carpeta de instalación: desinstalar no toca ni los motores ni las reuniones. Lo que se probó y lo que no: [F8](../docs/refactor-nativo/F8-evidencia.md).
 
 ## Procesar una reunión
 
