@@ -3,7 +3,6 @@
 // reunión completa, con audio y dos voces para nombrar.
 #include <chrono>
 #include <csignal>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -120,7 +119,8 @@ int previa(const std::vector<std::string>& a) {
         if (a[i] == "--mic" && i + 1 < a.size()) mic = a[i + 1];
         if (a[i] == "--sistema" && i + 1 < a.size()) sistema = a[i + 1];
     }
-    if (const char* donde = std::getenv("TAQUI_FALSO_PREVIA")) std::ofstream(donde, std::ios::app) << pedido << "\n";
+    const std::string donde = taqui::motores::variable("TAQUI_FALSO_PREVIA");
+    if (!donde.empty()) std::ofstream(donde, std::ios::app) << pedido << "\n";
     if (mic == "no-esta") {
         std::cerr << "No existe la entrada de audio «no-esta».\n";
         return 1;
