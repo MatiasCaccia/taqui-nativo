@@ -99,9 +99,9 @@ std::optional<audio::Orden> entender_orden(const std::string& linea) {
 std::string linea_de_equipos(const std::string& mic, const std::string& sistema) { return "equipos " + mic + "\t" + sistema; }
 
 std::optional<std::array<std::string, 2>> entender_equipos(const std::string& linea) {
-    constexpr std::string_view prefijo = "equipos ";
-    if (!linea.starts_with(prefijo)) return std::nullopt;
-    const std::string resto = linea.substr(prefijo.size());
+    constexpr std::string_view encabezado = "equipos ";
+    if (!linea.starts_with(encabezado)) return std::nullopt;
+    const std::string resto = linea.substr(encabezado.size());
     const auto tab = resto.find('\t');
     if (tab == std::string::npos || resto.find('\t', tab + 1) != std::string::npos) return std::nullopt;
     std::array<std::string, 2> equipos{resto.substr(0, tab), resto.substr(tab + 1)};
