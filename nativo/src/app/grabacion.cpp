@@ -148,8 +148,12 @@ void Grabacion::empezar(const QString& raiz) {
 }
 
 void Grabacion::ponerEquipos(const QString& mic, const QString& sistema) {
+    if (mic == mic_ && sistema == sistema_) return;
     mic_ = mic;
     sistema_ = sistema;
+    // En plena grabación, el cambio vale ya: la captura reabre lo que cambió y anota el hueco.
+    if (activa_ && !terminando_ && proceso_.state() != QProcess::NotRunning)
+        proceso_.write(QByteArray::fromStdString(taqui::flujo::linea_de_equipos(mic.toStdString(), sistema.toStdString()) + "\n"));
 }
 
 void Grabacion::ponerVolumen(int fuente, double db) {

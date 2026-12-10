@@ -50,7 +50,7 @@ Rectangle {
     }
 
     Ajustes { id: ajustes; objectName: "dialogoAjustes"; proceso: vista.proceso }
-    Equipos { id: equipos; objectName: "dialogoDispositivos"; dispositivos: vista.dispositivos }
+    Equipos { id: equipos; objectName: "dialogoDispositivos"; dispositivos: vista.dispositivos; grabacion: vista.grabacion }
 
     Consentimiento {
         id: consentimiento
@@ -64,6 +64,7 @@ Rectangle {
         anchors.fill: parent; anchors.margins: 20
         visible: vista.grabando
         grabacion: vista.grabacion
+        onVerEquipos: equipos.open()
     }
 
     ColumnLayout {

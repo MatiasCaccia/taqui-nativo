@@ -1,5 +1,6 @@
 #include "flujo/etapas.h"
 
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <csignal>
@@ -357,7 +358,7 @@ void listar_dispositivos(const Pedido& p, std::ostream& salida) {
                << ")\n";
 }
 
-/// Los cambios del mezclador que van llegando por la entrada, sin esperar a que haya. Solo donde se graba.
+/// Los cambios del mezclador y de equipos que van llegando por la entrada, sin esperar a que haya. Solo donde se graba.
 class OrdenesPorLaEntrada {
 public:
     std::vector<audio::Orden> leer() {
@@ -377,14 +378,22 @@ public:
         }
 #endif
         for (auto fin = pendiente_.find('\n'); fin != std::string::npos; fin = pendiente_.find('\n')) {
-            if (const auto orden = entender_orden(pendiente_.substr(0, fin))) ordenes.push_back(*orden);
+            const std::string linea = pendiente_.substr(0, fin);
+            if (const auto orden = entender_orden(linea))
+                ordenes.push_back(*orden);
+            else if (const auto equipos = entender_equipos(linea))
+                equipos_ = equipos;  // vale el último pedido
             pendiente_.erase(0, fin + 1);
         }
         return ordenes;
     }
 
+    /// El último cambio de equipos que llegó con `leer`, si no se lo llevaron ya.
+    std::optional<std::array<std::string, 2>> equipos() { return std::exchange(equipos_, std::nullopt); }
+
 private:
     std::string pendiente_;
+    std::optional<std::array<std::string, 2>> equipos_;
     bool abierta_ = true;
 };
 
@@ -410,7 +419,10 @@ void grabar(const Pedido& p, std::ostream& salida) {
     if (p.controles) cortar_cuando_se_cierre_la_entrada([] {});  // para que alguien lea las órdenes que llegan
 #endif
     OrdenesPorLaEntrada entrada;
-    if (p.controles) pedido.ordenes = [&] { return entrada.leer(); };
+    if (p.controles) {
+        pedido.ordenes = [&] { return entrada.leer(); };
+        pedido.equipos = [&] { return entrada.equipos(); };  // se mira después de `ordenes`, que es quien lee
+    }
     if (!p.avisado.empty()) pedido.consentimiento = consentimiento(p.avisado);
     if (p.niveles) pedido.medir = [&](const audio::Niveles& n) { salida << linea_de_niveles(n) << std::endl; };
     pedido.cambio_de_dispositivo = [&](std::size_t fuente, const std::string& dispositivo) {

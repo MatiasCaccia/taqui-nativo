@@ -2,6 +2,7 @@
 // queda en la lista de reuniones.
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -39,6 +40,13 @@ std::optional<NivelesLeidos> entender_niveles(const std::string& linea);
 std::string linea_de_orden(const audio::Orden& orden);
 
 std::optional<audio::Orden> entender_orden(const std::string& linea);
+
+/// Los equipos que se piden en plena grabación, como se le escriben a la etapa por su entrada: micrófono y sistema
+/// (ids separados por una tabulación; vacíos los dos es volver a seguir a los predeterminados).
+std::string linea_de_equipos(const std::string& mic, const std::string& sistema);
+
+/// Solo vale con los dos o ninguno, como `--mic` y `--sistema`.
+std::optional<std::array<std::string, 2>> entender_equipos(const std::string& linea);
 
 /// Con qué quedó una fuente (0 el micrófono, 1 el sistema), como lo cuenta la etapa; vacío es sin ninguno.
 std::string linea_de_fuente(std::size_t fuente, const std::string& dispositivo);

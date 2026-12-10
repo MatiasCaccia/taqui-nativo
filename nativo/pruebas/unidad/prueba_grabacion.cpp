@@ -115,6 +115,23 @@ TEST_CASE("Los cambios del mezclador van y vuelven por una línea", "[grabacion]
         CHECK_FALSE(taqui::flujo::entender_orden(otra).has_value());
 }
 
+TEST_CASE("La elección de equipos en plena grabación va y viene por una línea", "[grabacion]") {
+    const std::string linea = taqui::flujo::linea_de_equipos("usb", "hdmi.monitor");
+    CHECK(linea == "equipos usb\thdmi.monitor");
+    const auto equipos = taqui::flujo::entender_equipos(linea);
+    REQUIRE(equipos.has_value());
+    CHECK(equipos->at(0) == "usb");
+    CHECK(equipos->at(1) == "hdmi.monitor");
+    // Vacíos los dos: volver a seguir a los predeterminados.
+    const auto automaticos = taqui::flujo::entender_equipos(taqui::flujo::linea_de_equipos("", ""));
+    REQUIRE(automaticos.has_value());
+    CHECK(automaticos->at(0).empty());
+    CHECK(automaticos->at(1).empty());
+    // Una sola elección no vale: se piden los dos o ninguno.
+    for (const char* otra : {"", "equipos", "equipos usb", "equipos usb\t", "equipos \thdmi", "mic 0 0", "equipos a\tb\tc"})
+        CHECK_FALSE(taqui::flujo::entender_equipos(otra).has_value());
+}
+
 TEST_CASE("Los cambios de dispositivo van y vienen por una línea", "[grabacion]") {
     const std::string linea = taqui::flujo::linea_de_fuente(1, "Monitor de parlantes");
     CHECK(linea == "Fuente: sistema en Monitor de parlantes");

@@ -193,7 +193,7 @@ void Dispositivos::cambio_la_eleccion() {
 void Dispositivos::ponerMirando(bool mirando) {
     if (mirando_ == mirando) return;
     mirando_ = mirando;
-    if (mirando_ && !grabando_) {
+    if (mirando_) {  // también grabando: la lista tiene que estar al día para cambiar de equipo
         problema_de_previa_.clear();
         actualizar();
         vuelta_.start();
@@ -208,8 +208,7 @@ void Dispositivos::ponerGrabando(bool grabando) {
     if (grabando_ == grabando) return;
     grabando_ = grabando;
     if (grabando_) {
-        vuelta_.stop();
-        parar_previa();
+        parar_previa();  // la lista se sigue mirando si el diálogo está abierto; los niveles son los de la grabación
     } else if (mirando_) {
         problema_de_previa_.clear();
         actualizar();

@@ -3,6 +3,7 @@
 // el «loopback» de la salida; sus ids llevan el mismo sufijo «.monitor»).
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -44,6 +45,9 @@ struct PedidoDeCaptura {
     nlohmann::json consentimiento;                ///< lo que confirmó quien graba; nulo si se pidió por la terminal
     std::function<void(const Niveles&)> medir;    ///< unas diez veces por segundo, si está
     std::function<std::vector<Orden>()> ordenes;  ///< los cambios del mezclador desde la vez anterior, si está
+    /// Los equipos que se piden en plena grabación (micrófono y sistema; vacíos los dos: seguir a los predeterminados),
+    /// si hay un cambio desde la vez anterior. Se mira junto con `ordenes`. La fuente se reabre y el hueco se anota.
+    std::function<std::optional<std::array<std::string, 2>>()> equipos;
     /// Con qué quedó cada fuente, si está: al arrancar, cuando cambia y cuando se queda sin ninguno (vacío).
     std::function<void(std::size_t fuente, const std::string& dispositivo)> cambio_de_dispositivo;
     /// Corre en el hilo que maneja los dispositivos, antes de cada vuelta. Para probar que, si ese hilo no vuelve, la

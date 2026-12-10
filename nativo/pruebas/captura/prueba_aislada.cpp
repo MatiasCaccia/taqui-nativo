@@ -385,6 +385,58 @@ TEST_CASE("Lo pedido en el mezclador cambia lo grabado y queda anotado, sin toca
     CHECK(bytes.find_first_not_of('\0', 44) == std::string::npos);
 }
 
+TEST_CASE("Con la grabación en marcha se puede cambiar de equipo y queda anotado el hueco") {
+    const AlSalirSeReponen al_salir;
+    Banco b("cambio-de-equipo");
+    const fs::path dicho = "/tmp/cambio-de-equipo.txt";
+    int entrada[2];
+    REQUIRE(pipe(entrada) == 0);
+    std::vector<std::string> argumentos = b.grabar({"--mic", "microfono", "--sistema", "auriculares.monitor", "--controles"});
+    argumentos.insert(argumentos.begin(), TAQUI_ETAPAS);
+    std::vector<char*> punteros;
+    for (auto& a : argumentos) punteros.push_back(a.data());
+    punteros.push_back(nullptr);
+    const pid_t hijo = fork();
+    if (hijo == 0) {
+        dup2(entrada[0], 0);
+        close(entrada[0]);
+        close(entrada[1]);
+        if (std::freopen(dicho.c_str(), "w", stdout) == nullptr) _exit(126);
+        execv(TAQUI_ETAPAS, punteros.data());
+        _exit(127);
+    }
+    close(entrada[0]);
+    const double arranque = esperar_el_arranque(b);
+    esperar(1.0);
+    const std::string pedido = taqui::flujo::linea_de_equipos("microfono", "parlantes.monitor") + "\n";
+    REQUIRE(write(entrada[1], pedido.data(), pedido.size()) == static_cast<ssize_t>(pedido.size()));
+    esperar(1.5);
+    double desde = 0, hasta = 0;
+    {
+        Sonando tono("parlantes");
+        desde = reloj() - arranque + 0.5;
+        esperar(2.0);
+        hasta = reloj() - arranque - 0.2;
+    }
+    esperar(0.3);
+    const double corte = reloj() - arranque;
+    terminar(hijo);
+    close(entrada[1]);
+    const json j = b.informe();
+    INFO(j.dump(2) << contenido(dicho));
+    CHECK(j.at("estado") == "completa");
+    const json* cambio = interrupcion(j, "sistema");
+    REQUIRE(cambio != nullptr);
+    CHECK(cambio->at("motivo") == "cambio");
+    CHECK_THAT(cambio->at("dispositivo").get<std::string>(), ContainsSubstring("parlantes"));
+    CHECK(j.at("fuentes").at("sistema").at("relleno_s").get<double>() < 1.0);
+    CHECK(interrupcion(j, "mic") == nullptr);
+    const auto muestras = taqui::audio::leer_muestras(b.buscar(".wav"));
+    CHECK(std::abs(static_cast<double>(muestras.size()) / 16000.0 - corte) < 0.4);
+    CHECK(nivel(muestras, desde, hasta) > -30);
+    CHECK_THAT(contenido(dicho), ContainsSubstring("Monitor of parlantes"));  // el nombre que le da el servidor
+}
+
 TEST_CASE("Si cambia la salida predeterminada, la grabación la sigue y anota el hueco") {
     const AlSalirSeReponen al_salir;
     Banco b("cambio-de-salida");

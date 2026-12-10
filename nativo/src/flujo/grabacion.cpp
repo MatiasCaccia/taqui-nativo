@@ -96,6 +96,19 @@ std::optional<audio::Orden> entender_orden(const std::string& linea) {
     return orden;
 }
 
+std::string linea_de_equipos(const std::string& mic, const std::string& sistema) { return "equipos " + mic + "\t" + sistema; }
+
+std::optional<std::array<std::string, 2>> entender_equipos(const std::string& linea) {
+    constexpr std::string_view prefijo = "equipos ";
+    if (!linea.starts_with(prefijo)) return std::nullopt;
+    const std::string resto = linea.substr(prefijo.size());
+    const auto tab = resto.find('\t');
+    if (tab == std::string::npos || resto.find('\t', tab + 1) != std::string::npos) return std::nullopt;
+    std::array<std::string, 2> equipos{resto.substr(0, tab), resto.substr(tab + 1)};
+    if (equipos[0].empty() != equipos[1].empty()) return std::nullopt;
+    return equipos;
+}
+
 std::string linea_de_fuente(std::size_t fuente, const std::string& dispositivo) {
     return std::string("Fuente: ") + (fuente == 0 ? "mic" : "sistema") +
            (dispositivo.empty() ? std::string(" sin dispositivo") : " en " + dispositivo);

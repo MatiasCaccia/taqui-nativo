@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Rectangle {
     id: pantalla
     required property Grabacion grabacion
+    signal verEquipos()
     radius: 16; color: Tema.superficie; border.color: Tema.suave
     onVisibleChanged: if (visible && grabacion.activa) terminar.forceActiveFocus(Qt.TabFocusReason)
 
@@ -159,16 +160,25 @@ Rectangle {
             text: "La mezcla satura: bajá algún volumen."; color: Tema.grabacion; font.pixelSize: 13
         }
 
-        Boton {
-            id: terminar
-            objectName: "terminar"
+        RowLayout {
             visible: pantalla.grabacion.activa
-            enabled: !pantalla.grabacion.terminando
             Layout.alignment: Qt.AlignHCenter
-            principal: true
-            text: "Terminar"
-            onClicked: pantalla.grabacion.terminar()
-            Keys.onReturnPressed: pantalla.grabacion.terminar()
+            spacing: 10
+            Boton {
+                id: terminar
+                objectName: "terminar"
+                enabled: !pantalla.grabacion.terminando
+                principal: true
+                text: "Terminar"
+                onClicked: pantalla.grabacion.terminar()
+                Keys.onReturnPressed: pantalla.grabacion.terminar()
+            }
+            Boton {
+                objectName: "equiposEnGrabacion"
+                enabled: !pantalla.grabacion.terminando
+                text: "Dispositivos"
+                onClicked: pantalla.verEquipos()
+            }
         }
 
         Text {

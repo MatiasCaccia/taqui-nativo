@@ -6,6 +6,8 @@ import QtQuick.Layouts
 Dialog {
     id: equipos
     required property Dispositivos dispositivos
+    required property Grabacion grabacion
+    readonly property bool grabando: grabacion.activa
     modal: true; focus: true
     anchors.centerIn: Overlay.overlay
     width: 600; padding: 22
@@ -59,7 +61,8 @@ Dialog {
         VuMetro {
             Layout.fillWidth: true
             cual: "PreviaMicrófono"
-            rmsDb: equipos.dispositivos.micDb; picoDb: equipos.dispositivos.micPicoDb
+            rmsDb: equipos.grabando ? equipos.grabacion.micDb : equipos.dispositivos.micDb
+            picoDb: equipos.grabando ? equipos.grabacion.micPicoDb : equipos.dispositivos.micPicoDb
             Accessible.role: Accessible.ProgressBar
             Accessible.name: "Nivel del micrófono"
         }
@@ -75,7 +78,8 @@ Dialog {
         VuMetro {
             Layout.fillWidth: true
             cual: "PreviaSistema"
-            rmsDb: equipos.dispositivos.sistemaDb; picoDb: equipos.dispositivos.sistemaPicoDb
+            rmsDb: equipos.grabando ? equipos.grabacion.sistemaDb : equipos.dispositivos.sistemaDb
+            picoDb: equipos.grabando ? equipos.grabacion.sistemaPicoDb : equipos.dispositivos.sistemaPicoDb
             Accessible.role: Accessible.ProgressBar
             Accessible.name: "Nivel del sonido de la salida"
         }
@@ -84,7 +88,8 @@ Dialog {
             objectName: "equipoEnUso"
             Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
             visible: text !== ""
-            text: equipos.dispositivos.micEquipo === "" ? ""
+            text: equipos.grabando ? "Se graba: " + equipos.grabacion.micEquipo + " y " + equipos.grabacion.sistemaEquipo
+                : equipos.dispositivos.micEquipo === "" ? ""
                 : "Se mira: " + equipos.dispositivos.micEquipo + " y " + equipos.dispositivos.sistemaEquipo
             color: Tema.secundario; font.pixelSize: 11
         }
@@ -96,9 +101,16 @@ Dialog {
             color: Tema.grabacion; font.pixelSize: 13
         }
         Text {
+            objectName: "avisoDeGrabacion"
+            Layout.fillWidth: true; wrapMode: Text.Wrap
+            visible: equipos.grabando
+            text: "Se está grabando: lo que cambies vale desde ya. Ese equipo se reabre y queda un hueco de silencio de menos de un segundo."
+            color: Tema.cuidado; font.pixelSize: 13
+        }
+        Text {
             Layout.fillWidth: true; wrapMode: Text.Wrap
             text: "Si no elegís nada, se sigue al micrófono y a la salida predeterminados del sistema, aunque cambien. " +
-                  "Lo que elegís queda para las próximas grabaciones."
+                  "Lo que elegís queda guardado para las próximas grabaciones."
             color: Tema.secundario; font.pixelSize: 11
         }
 

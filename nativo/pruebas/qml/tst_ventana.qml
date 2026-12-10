@@ -818,6 +818,30 @@ Item {
             verify(pedido.includes("--mic\ninterno\n--sistema\nhdmi.monitor\n"))
         }
 
+        function test_con_la_grabacion_en_marcha_el_cambio_de_equipo_vale_ya() {
+            grabarHastaQueLlegue()
+            verify(!ordenes().includes("equipos"))
+            equipos.elegirMic("usb")
+            tryVerify(() => ordenes().includes("equipos usb\tauriculares.monitor\n"), 5000)
+            equipos.elegirSalida("hdmi")
+            tryVerify(() => ordenes().includes("equipos usb\thdmi.monitor\n"), 5000)
+            // Volver a los predeterminados es pedir los dos vacíos.
+            equipos.elegirMic("")
+            equipos.elegirSalida("")
+            tryVerify(() => ordenes().endsWith("equipos \t\n"), 5000)
+        }
+
+        function test_el_dialogo_dice_que_el_cambio_vale_ya_y_muestra_lo_que_se_graba() {
+            grabarHastaQueLlegue()
+            irA("equiposEnGrabacion")
+            keyClick(Qt.Key_Space)
+            tryCompare(cosa("dialogoDispositivos"), "opened", true)
+            verify(cosa("avisoDeGrabacion").visible)
+            compare(cosa("elegirMicrofono").enabled, true)
+            // Mientras se graba, el vúmetro es el de lo grabado.
+            tryVerify(() => cosa("barraPreviaMicrófono").width > 0, 5000)
+        }
+
         function test_sin_elegir_nada_se_graba_siguiendo_a_los_predeterminados() {
             grabarHastaQueLlegue()
             const pedido = comoSePidio()

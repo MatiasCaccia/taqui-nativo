@@ -288,6 +288,14 @@ public:
         return aviso_.wait_for(guardia, std::chrono::duration<double>(segundos), [&] { return cerrado_; });
     }
 
+    /// Cambia lo que se pide para cada fuente; en la próxima vuelta el vigía reabre la que no coincida.
+    void elegir(const std::string& mic, const std::string& sistema) {
+        const std::lock_guard<std::mutex> guardia(candado_);
+        eleccion_.automatica = mic.empty() && sistema.empty();
+        eleccion_.pedidos[0] = mic;
+        eleccion_.pedidos[1] = sistema;
+    }
+
     /// Pone silencio, hasta un poco antes de `ahora`, donde falta audio.
     void rellenar(double ahora) {
         const std::lock_guard<std::mutex> guardia(candado_);
@@ -334,7 +342,12 @@ private:
         } catch (const ErrorAudio&) {
             return;  // sin lista no se decide nada; se vuelve a mirar enseguida
         }
-        for (std::size_t i = 0; i < 2; ++i) revisar(aparatos_->fuentes[i], i, eleccion_(lista, i));
+        Eleccion eleccion;
+        {
+            const std::lock_guard<std::mutex> guardia(candado_);
+            eleccion = eleccion_;
+        }
+        for (std::size_t i = 0; i < 2; ++i) revisar(aparatos_->fuentes[i], i, eleccion(lista, i));
     }
 
     void revisar(Fuente& f, std::size_t i, const std::optional<Destino>& toca) {
@@ -392,7 +405,7 @@ private:
     }
 
     const std::shared_ptr<Aparatos> aparatos_;
-    const Eleccion eleccion_;
+    Eleccion eleccion_;  // con `candado_`
     const double primera_;
     const std::function<void()> al_vigilar_;
 
@@ -563,7 +576,7 @@ Capturado capturar(const PedidoDeCaptura& pedido) {
     Contexto& contexto = aparatos->contexto;
     const Elegidos elegidos = elegir(contexto.dispositivos(), pedido.mic, pedido.sistema);
     const bool automatico = elegidos.automatico;
-    const Eleccion& eleccion = elegidos.eleccion;
+    Eleccion eleccion = elegidos.eleccion;  // cambia si piden otros equipos antes de que empiece a vigilar
     const Destino(&destinos)[2] = elegidos.destinos;
 
     Fuente(&fuentes)[2] = aparatos->fuentes;
@@ -677,6 +690,13 @@ Capturado capturar(const PedidoDeCaptura& pedido) {
             if (tono && pedido.tono && !tono->disparado.load() && ahora - empieza >= tono_a_los_s) tono->disparado.store(true);
             if (pedido.ordenes)
                 mezclador.aplicar(pedido.ordenes(), static_cast<double>(wav.muestras()) / frecuencia_hz, mezcla);
+            if (pedido.equipos)
+                if (const auto equipos = pedido.equipos()) {
+                    eleccion.automatica = (*equipos)[0].empty() && (*equipos)[1].empty();
+                    eleccion.pedidos[0] = (*equipos)[0];
+                    eleccion.pedidos[1] = (*equipos)[1];
+                    if (vigilancia) vigilancia->elegir((*equipos)[0], (*equipos)[1]);
+                }
             wav.escribir(mezcla.sacar(!seguir));
             if (pedido.medir && reloj() - contado >= 0.1) {
                 contado = reloj();
