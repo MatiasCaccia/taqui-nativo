@@ -11,6 +11,7 @@ Rectangle {
     required property Identificacion identificacion
     required property Exportacion exportacion
     required property Grabacion grabacion
+    required property Dispositivos dispositivos
     color: Tema.fondo
 
     // Mientras se graba, o si la grabación terminó mal, no se ve otra cosa.
@@ -49,6 +50,7 @@ Rectangle {
     }
 
     Ajustes { id: ajustes; objectName: "dialogoAjustes"; proceso: vista.proceso }
+    Equipos { id: equipos; objectName: "dialogoDispositivos"; dispositivos: vista.dispositivos }
 
     Consentimiento {
         id: consentimiento
@@ -86,6 +88,7 @@ Rectangle {
                 onClicked: audios.open()
             }
             Item { Layout.fillWidth: true }
+            Boton { objectName: "dispositivos"; text: "Dispositivos"; onClicked: equipos.open() }
             Boton { objectName: "ajustes"; text: "Ajustes"; onClicked: ajustes.open() }
         }
 

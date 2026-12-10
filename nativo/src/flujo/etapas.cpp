@@ -1,6 +1,7 @@
 #include "flujo/etapas.h"
 
 #include <charconv>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <map>
@@ -24,6 +25,8 @@
 #include "motores/instalacion.h"
 #include "motores/instalar.h"
 
+#include <nlohmann/json.hpp>
+
 #ifndef _WIN32
 #include <poll.h>
 #include <unistd.h>
@@ -43,7 +46,8 @@ constexpr const char* uso =
     "Uso: taqui --etapa procesar --reunion <carpeta> [<audio>...] [--dispositivo auto|cpu|gpu] [--motores <carpeta>]\n"
     "     taqui --etapa grabar --salida <carpeta> [--duracion <s>] [--tono] [--mic <id> --sistema <id>]\n"
     "                          [--reunion <carpeta nueva>] [--niveles] [--controles] [--avisado <fecha>]\n"
-    "     taqui --etapa dispositivos\n"
+    "     taqui --etapa dispositivos [--json]\n"
+    "     taqui --etapa previa [--duracion <s>] [--mic <id> --sistema <id>]\n"
     "     taqui --etapa recuperar --reunion <carpeta nueva> <grabacion.wav>\n"
     "     taqui --etapa ingesta --reunion <carpeta> <audio>...\n"
     "     taqui --etapa fragmentos --reunion <carpeta> --salida <carpeta> [--cual <n>]\n"
@@ -57,7 +61,7 @@ constexpr const char* uso =
 struct Pedido {
     std::string etapa, reunion, salida, dispositivo, motores, mic, sistema, avisado, desde;
     std::optional<double> duracion;
-    bool tono = false, niveles = false, controles = false;
+    bool tono = false, niveles = false, controles = false, json = false;
     std::vector<std::string> sueltos;
     std::size_t cual = 1;
     bool sin_nombres = false, confirmar = false;
@@ -96,6 +100,8 @@ std::optional<Pedido> entender(const std::vector<std::string>& argumentos) {
             p.niveles = true;
         } else if (a == "--controles") {
             p.controles = true;
+        } else if (a == "--json") {
+            p.json = true;
         } else if (a == "--tono") {
             p.tono = true;
         } else if (a == "--dispositivo" && con_valor) {
@@ -114,23 +120,25 @@ std::optional<Pedido> entender(const std::vector<std::string>& argumentos) {
             p.sueltos.push_back(a);
         }
     }
-    const bool de_captura = p.etapa == "grabar" || p.etapa == "dispositivos";
+    const bool de_captura = p.etapa == "grabar" || p.etapa == "dispositivos" || p.etapa == "previa";
     const bool de_grabar = p.niveles || p.controles || !p.avisado.empty();
     if (!p.desde.empty() && p.etapa != "instalar") return std::nullopt;
     if (p.etapa == "instalar") {
         const bool nada_mas = p.sueltos.empty() && p.reunion.empty() && p.salida.empty() && p.dispositivo.empty() &&
-                              !con_cual && !p.sin_nombres && !p.confirmar && !p.duracion && !p.tono && !de_grabar &&
+                              !con_cual && !p.sin_nombres && !p.confirmar && !p.duracion && !p.tono && !de_grabar && !p.json &&
                               p.mic.empty() && p.sistema.empty();
         return nada_mas ? std::optional<Pedido>(std::move(p)) : std::nullopt;
     }
-    if (!de_captura && (p.duracion || p.tono || de_grabar || !p.mic.empty() || !p.sistema.empty())) return std::nullopt;
+    if (!de_captura && (p.duracion || p.tono || de_grabar || p.json || !p.mic.empty() || !p.sistema.empty())) return std::nullopt;
     if (de_captura) {
         const bool nada_mas = p.sueltos.empty() && p.dispositivo.empty() && p.motores.empty() &&
                               !con_cual && !p.sin_nombres && !p.confirmar;
+        const bool sin_grabar = p.salida.empty() && p.reunion.empty() && !de_grabar && !p.tono;
         const bool bien = p.etapa == "grabar"
-                              ? !p.salida.empty() && p.mic.empty() == p.sistema.empty()
-                              : p.salida.empty() && p.reunion.empty() && !de_grabar && !p.duracion && !p.tono &&
-                                    p.mic.empty() && p.sistema.empty();
+                              ? !p.salida.empty() && p.mic.empty() == p.sistema.empty() && !p.json
+                          : p.etapa == "previa"
+                              ? sin_grabar && p.mic.empty() == p.sistema.empty() && !p.json
+                              : sin_grabar && !p.duracion && p.mic.empty() && p.sistema.empty();
         return nada_mas && bien ? std::optional<Pedido>(std::move(p)) : std::nullopt;
     }
     bool bien = !p.reunion.empty() && (!p.confirmar || p.etapa == "exportar");
@@ -336,7 +344,14 @@ void exportar(const Pedido& p, std::ostream& salida) {
     quedan(hecho.conservados);
 }
 
-void listar_dispositivos(std::ostream& salida) {
+void listar_dispositivos(const Pedido& p, std::ostream& salida) {
+    if (p.json) {
+        nlohmann::json lista = nlohmann::json::array();
+        for (const auto& d : audio::dispositivos_de_audio())
+            lista.push_back({{"id", d.id}, {"nombre", d.nombre}, {"entrada", d.entrada}, {"predeterminado", d.predeterminado}});
+        salida << lista.dump() << std::endl;
+        return;
+    }
     for (const auto& d : audio::dispositivos_de_audio())
         salida << (d.entrada ? "entrada" : "salida ") << (d.predeterminado ? " * " : "   ") << d.id << "  (" << d.nombre
                << ")\n";
@@ -419,6 +434,28 @@ void grabar(const Pedido& p, std::ostream& salida) {
                          ", pero no se pudo agregar a la lista: " + error.what());
     }
     salida << "Reunión: " << p.reunion << std::endl;
+}
+
+/// Cuenta los niveles de lo que se grabaría, sin grabar, hasta Ctrl+C, la duración pedida o que la ventana la cierre.
+void previa(const Pedido& p, std::ostream& salida) {
+#ifdef SIGPIPE
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+    morir_con_el_padre();
+    const EscuchaDeCorte escucha;
+    audio::PedidoDePrevia pedido;
+    pedido.mic = p.mic;
+    pedido.sistema = p.sistema;
+    const auto empieza = std::chrono::steady_clock::now();
+    pedido.cortar = [&] {
+        return corte_pedido != 0 ||
+               (p.duracion && std::chrono::duration<double>(std::chrono::steady_clock::now() - empieza).count() >= *p.duracion);
+    };
+    pedido.medir = [&](const audio::Niveles& n) { salida << linea_de_niveles(n) << std::endl; };
+    pedido.abrio = [&](std::size_t fuente, const std::string& dispositivo) {
+        salida << linea_de_fuente(fuente, dispositivo) << std::endl;
+    };
+    audio::previsualizar(pedido);
 }
 
 /// Trae a la lista una grabación que quedó a medias.
@@ -520,10 +557,12 @@ int correr_etapa(const std::vector<std::string>& argumentos, std::ostream& salid
             exportar(*pedido, salida);
         else if (pedido->etapa == "grabar")
             grabar(*pedido, salida);
+        else if (pedido->etapa == "previa")
+            previa(*pedido, salida);
         else if (pedido->etapa == "recuperar")
             recuperar_grabacion(*pedido, salida);
         else if (pedido->etapa == "dispositivos")
-            listar_dispositivos(salida);
+            listar_dispositivos(*pedido, salida);
         else if (pedido->etapa == "instalar")
             instalar_motores(*pedido, salida);
         else if (pedido->etapa == "fragmentos")

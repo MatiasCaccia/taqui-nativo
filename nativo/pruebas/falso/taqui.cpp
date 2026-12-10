@@ -3,6 +3,7 @@
 // reunión completa, con audio y dos voces para nombrar.
 #include <chrono>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -81,7 +82,7 @@ int grabar(const std::vector<std::string>& a) {
     if (fs::exists(salida.parent_path() / "sin-micro")) decir(taqui::flujo::linea_de_fuente(0, ""));
     taqui::audio::Niveles niveles;
     niveles.rms[0] = niveles.entrada_rms[0] = 0.1;
-    niveles.pico[0] = niveles.entrada_pico[0] = 0.3;
+    niveles.pico[0] = niveles.entrada_pico[0] = fs::exists(salida.parent_path() / "clip") ? 1.0 : 0.3;
     niveles.saturadas = fs::exists(salida.parent_path() / "satura") ? 3 : 0;
     decir("Grabando en " + salida.string() + ".");
     for (int i = 0; i < 600 && !cortar; ++i) {
@@ -98,6 +99,45 @@ int grabar(const std::vector<std::string>& a) {
     return 0;
 }
 
+/// `--etapa dispositivos --json`: los de siempre, con un micrófono y una salida de más.
+int dispositivos() {
+    decir(R"([{"id":"auriculares","nombre":"Auriculares","entrada":false,"predeterminado":true},)"
+          R"({"id":"auriculares.monitor","nombre":"Monitor de Auriculares","entrada":true,"predeterminado":false},)"
+          R"({"id":"hdmi","nombre":"Monitor HDMI","entrada":false,"predeterminado":false},)"
+          R"({"id":"hdmi.monitor","nombre":"Monitor de Monitor HDMI","entrada":true,"predeterminado":false},)"
+          R"({"id":"interno","nombre":"Micrófono interno","entrada":true,"predeterminado":true},)"
+          R"({"id":"usb","nombre":"Micrófono USB","entrada":true,"predeterminado":false}])");
+    return 0;
+}
+
+/// `--etapa previa`: cuenta niveles hasta que le pidan terminar. Anota cómo la pidieron en el archivo de
+/// TAQUI_FALSO_PREVIA, una línea por vez, para saber cuántas veces y con qué se la lanzó. Con «usb» como micrófono,
+/// el nivel es más alto; con «no-esta» falla como la de verdad.
+int previa(const std::vector<std::string>& a) {
+    std::string pedido, mic = "interno", sistema = "auriculares.monitor";
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        pedido += a[i] + " ";
+        if (a[i] == "--mic" && i + 1 < a.size()) mic = a[i + 1];
+        if (a[i] == "--sistema" && i + 1 < a.size()) sistema = a[i + 1];
+    }
+    if (const char* donde = std::getenv("TAQUI_FALSO_PREVIA")) std::ofstream(donde, std::ios::app) << pedido << "\n";
+    if (mic == "no-esta") {
+        std::cerr << "No existe la entrada de audio «no-esta».\n";
+        return 1;
+    }
+    decir(taqui::flujo::linea_de_fuente(0, mic == "usb" ? "Micrófono USB" : "Micrófono interno"));
+    decir(taqui::flujo::linea_de_fuente(1, "Monitor de " + sistema));
+    taqui::audio::Niveles niveles;
+    niveles.rms[0] = niveles.entrada_rms[0] = mic == "usb" ? 0.2 : 0.1;
+    niveles.pico[0] = niveles.entrada_pico[0] = mic == "usb" ? 0.9 : 0.3;
+    for (int i = 0; i < 600 && !cortar; ++i) {
+        niveles.segundos = 0.1 * i;
+        decir(taqui::flujo::linea_de_niveles(niveles));
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -108,6 +148,8 @@ int main(int argc, char** argv) {
 #endif
     const std::vector<std::string> a(argv + 1, argv + argc);
     if (a.size() > 1 && a[0] == "--etapa" && a[1] == "grabar") return grabar(a);
+    if (a.size() > 1 && a[0] == "--etapa" && a[1] == "dispositivos") return dispositivos();
+    if (a.size() > 1 && a[0] == "--etapa" && a[1] == "previa") return previa(a);
     if (a.size() > 1 && a[0] == "--etapa" && a[1] == "recuperar")  // la de verdad: no necesita motores
         return taqui::flujo::correr_etapa({a.begin() + 1, a.end()}, std::cout, std::cerr);
     if (a.size() < 4 || a[0] != "--etapa" || a[1] != "procesar" || a[2] != "--reunion") return 2;

@@ -14,6 +14,7 @@
 #include "biblioteca.h"
 #include "exportacion.h"
 #include "flujo/etapas.h"
+#include "dispositivos.h"
 #include "grabacion.h"
 #include "identificacion.h"
 #include "proceso.h"
@@ -61,6 +62,11 @@ int main(int argc, char** argv) {
     Grabacion grabacion(QCoreApplication::applicationFilePath());
     conectar(proceso, biblioteca);
     conectar(grabacion, biblioteca);
+    Dispositivos dispositivos(QCoreApplication::applicationFilePath());
+    dispositivos.elegirMic(ajustes.value("equipos/mic").toString());
+    dispositivos.elegirSalida(ajustes.value("equipos/salida").toString());
+    conectar(dispositivos, grabacion);
+    dispositivos.actualizar();  // para saber cuáles son los predeterminados cuando se elige uno solo
     grabacion.ponerVolumen(0, ajustes.value("mezclador/mic", 0.0).toDouble());
     grabacion.ponerVolumen(1, ajustes.value("mezclador/sistema", 0.0).toDouble());
     conectar(identificacion, biblioteca, proceso);
@@ -82,6 +88,10 @@ int main(int argc, char** argv) {
         ajustes.setValue("mezclador/mic", grabacion.micVolumen());
         ajustes.setValue("mezclador/sistema", grabacion.sistemaVolumen());
     });
+    QObject::connect(&dispositivos, &Dispositivos::eleccion, &app, [&] {
+        ajustes.setValue("equipos/mic", dispositivos.micElegido());
+        ajustes.setValue("equipos/salida", dispositivos.salidaElegida());
+    });
     recordar();
     QObject::connect(&biblioteca, &Biblioteca::listaCambio, &app, recordar);
     QObject::connect(&biblioteca, &Biblioteca::temaCambio, &app, recordar);
@@ -91,7 +101,8 @@ int main(int argc, char** argv) {
                                 {"proceso", QVariant::fromValue(&proceso)},
                                 {"identificacion", QVariant::fromValue(&identificacion)},
                                 {"exportacion", QVariant::fromValue(&exportacion)},
-                                {"grabacion", QVariant::fromValue(&grabacion)}});
+                                {"grabacion", QVariant::fromValue(&grabacion)},
+                                {"dispositivos", QVariant::fromValue(&dispositivos)}});
     motor.loadFromModule("Taqui", "Main");
     return motor.rootObjects().isEmpty() ? 1 : app.exec();
 }

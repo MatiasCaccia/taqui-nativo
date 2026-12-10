@@ -8,6 +8,7 @@ ApplicationWindow {
     required property Identificacion identificacion
     required property Exportacion exportacion
     required property Grabacion grabacion
+    required property Dispositivos dispositivos
     property bool cerrando: false
     property bool cerrarAlGuardar: false
     width: 1000; height: 660; minimumWidth: 700; minimumHeight: 440
@@ -19,6 +20,7 @@ ApplicationWindow {
         anchors.fill: parent
         biblioteca: ventana.biblioteca; proceso: ventana.proceso
         identificacion: ventana.identificacion; exportacion: ventana.exportacion; grabacion: ventana.grabacion
+        dispositivos: ventana.dispositivos
     }
 
     // Cerrar mientras graba termina la grabación y espera a que quede guardada; mientras procesa, corta el

@@ -131,7 +131,7 @@ void Grabacion::empezar(const QString& raiz) {
     problema_.clear();
     errores_.clear();
     segundos_ = 0;
-    for (Fuente& f : fuentes_) f = {0, QStringLiteral("Esperando…"), 0, 0, QString(), false};
+    for (Fuente& f : fuentes_) f = {0, -120, -120, QStringLiteral("Esperando…"), 0, 0, QString(), false};
     for (auto& c : controles_) c.silencio = false;
     saturando_ = 0;
     terminando_ = llegando_ = false;
@@ -139,11 +139,17 @@ void Grabacion::empezar(const QString& raiz) {
     emit mezclador();
     emit medida();
     emit cambio();
-    proceso_.start(programa_, {"--etapa", "grabar", "--salida", limpia + QStringLiteral("/grabaciones"), "--reunion",
-                               carpeta_, "--niveles", "--controles", "--avisado",
-                               QDateTime::currentDateTime().toString(Qt::ISODate)});
+    QStringList argumentos{"--etapa", "grabar", "--salida", limpia + QStringLiteral("/grabaciones"), "--reunion",
+                           carpeta_, "--niveles", "--controles", "--avisado", QDateTime::currentDateTime().toString(Qt::ISODate)};
+    if (!mic_.isEmpty() && !sistema_.isEmpty()) argumentos << "--mic" << mic_ << "--sistema" << sistema_;
+    proceso_.start(programa_, argumentos);
     for (std::size_t i = 0; i < 2; ++i)
         if (!(controles_[i] == taqui::audio::Control{})) enviar(i);
+}
+
+void Grabacion::ponerEquipos(const QString& mic, const QString& sistema) {
+    mic_ = mic;
+    sistema_ = sistema;
 }
 
 void Grabacion::ponerVolumen(int fuente, double db) {
@@ -206,7 +212,9 @@ void Grabacion::leer() {
             avisar(f.saturada_al_entrar, niveles->entrada_pico_dbfs[i] >= tope);
             avisar(f.saturada, !silencio && niveles->pico_dbfs[i] >= tope);
             // Silenciada, la barra muestra lo que llega; si no, lo que queda grabado.
-            f.nivel = sobre_60(silencio ? niveles->entrada_rms_dbfs[i] : niveles->rms_dbfs[i]);
+            f.db = silencio ? niveles->entrada_rms_dbfs[i] : niveles->rms_dbfs[i];
+            f.pico_db = silencio ? niveles->entrada_pico_dbfs[i] : niveles->pico_dbfs[i];
+            f.nivel = sobre_60(f.db);
             f.texto = f.ausente ? QStringLiteral("Sin dispositivo")
                                 : descripcion(niveles->rms_dbfs[i], niveles->entrada_rms_dbfs[i], silencio,
                                               f.saturada_al_entrar > 0, f.saturada > 0);

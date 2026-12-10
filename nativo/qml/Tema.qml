@@ -16,5 +16,6 @@ QtObject {
     readonly property color sobreAccion: oscuro ? "#190F0A" : "#FFFFFF"
     readonly property color borde: oscuro ? "#9A7767" : "#4C8588"
     readonly property color foco: oscuro ? "#EDBFAA" : "#085255"
+    readonly property color cuidado: oscuro ? "#E0B24A" : "#8A5A00"
     readonly property color grabacion: oscuro ? "#FF8A7A" : "#B3261E"
 }

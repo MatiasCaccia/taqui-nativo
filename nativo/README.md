@@ -43,7 +43,7 @@ La ventana también compila y abre en Windows (preset `windows`, con `TAQUI_APP`
 Por ahora solo Linux de 64 bits (procesador con AVX2, de 2013 en adelante) con glibc 2.39 o posterior (probado en Ubuntu 24.04 y Fedora 43). La CI ([appimage.yml](../.github/workflows/appimage.yml)) lo arma en Ubuntu 24.04 con el Qt oficial 6.8.3 y deja `Taqui-<versión>-x86_64.AppImage` (unos 55 MiB, sin modelos) como artefacto de la corrida, con su `.sha256`.
 
 ```bash
-chmod +x Taqui-0.1.0-x86_64.AppImage && ./Taqui-0.1.0-x86_64.AppImage
+chmod +x Taqui-<versión>-x86_64.AppImage && ./Taqui-<versión>-x86_64.AppImage
 ```
 
 Necesita lo que trae cualquier escritorio (OpenGL, `libxkbcommon`, `fontconfig`, D-Bus) y FUSE para montarse; sin FUSE, `--appimage-extract-and-run`. Para importar audio hace falta `ffmpeg` instalado. Los motores y modelos se instalan una vez con `./Taqui-<versión>-x86_64.AppImage --etapa instalar` ([Instalar los motores y modelos](#instalar-los-motores-y-modelos)). Qt viaja suelto y se puede cambiar: [licencias/Qt.txt](licencias/Qt.txt). Para armarlo acá: `QMAKE=<qmake6 de Qt 6.8> empaquetado/appimage/armar.sh <carpeta de compilación> <salida>`; para probarlo en una máquina limpia, `empaquetado/appimage/probar.sh <AppImage>`.
@@ -79,6 +79,8 @@ Solo Linux, con PulseAudio o PipeWire.
 
 **En la ventana:** «Grabar reunión» muestra primero el aviso de consentimiento (lo elegido es «Cancelar») y recién al confirmarlo abre el micrófono. Mientras se graba se ven el reloj y, por cada fuente, su medidor, su volumen (de silencio a +12 dB; doble clic o tecla 0 vuelven a 0 dB) y «Silenciar». Eso cambia solo lo grabado, nunca el volumen del sistema; el volumen se recuerda para la próxima grabación y el silencio no. «Terminar» deja la reunión en la lista, sin procesar, con el botón «Procesar»; el WAV original y su informe quedan en `grabaciones/`, dentro de la carpeta de reuniones nuevas. Cerrar la ventana mientras se graba pregunta y, si se confirma, guarda antes de cerrar.
 
+**Dispositivos y vúmetro.** El botón «Dispositivos» abre la lista de micrófonos y de salidas de audio (cuyo sonido se graba), con el predeterminado marcado, y muestra en vivo el nivel de lo elegido *antes* de grabar: un vúmetro por fuente con escala de −60 a 0 dB (tramos verde, ámbar desde −18 y rojo desde −6), una raya con el pico reciente que baja de a 20 dB por segundo y una luz que queda prendida 2 s después de llegar a 0 dB. La lista se actualiza sola cada 3 s mientras está abierta, y la previa se reinicia si algo se enchufa o se saca. Sin elegir nada se sigue al predeterminado del sistema; lo elegido se recuerda, y si ya no está conectado se dice y grabar avisa que no existe, en vez de grabar con otro. Elegir uno solo deja el otro en el predeterminado de ese momento, y entonces ya no lo sigue si cambia. Mientras se graba no se puede cambiar el equipo: se ve con cuál se graba, y el mismo vúmetro acompaña a cada fuente. Detrás, `taqui --etapa dispositivos --json` y `taqui --etapa previa [--mic <id> --sistema <id>] [--duracion <s>]` (cuenta los niveles con las mismas líneas que `--niveles`, sin escribir nada).
+
 **Si cambia un dispositivo a mitad de grabación**, Taquí sigue a la entrada y a la salida predeterminadas y muestra con cuál está grabando cada fuente. Si una deja de entregar audio la reabre, y si se queda sin ninguno sigue grabando la otra, pone silencio en su lugar y la retoma cuando vuelve. El hueco se rellena según el reloj, queda anotado en el informe (`interrupciones`, `relleno_s`) y, si pasa de un segundo, la reunión lo avisa.
 
 **Grabaciones interrumpidas.** Las que quedaron a medias (corte de luz, programa muerto, disco que falla) aparecen primeras en la lista de su carpeta como «Interrumpida». «Recuperar» arma la reunión con lo que quedó escrito y anota la grabación como propia; «No avisar más» la saca de la lista sin borrar nada. Se ofrecen con las mismas verificaciones y marcas que usa la app en Python.
@@ -86,7 +88,8 @@ Solo Linux, con PulseAudio o PipeWire.
 **Por terminal.** **Avisá a quienes participan antes de grabar**: la terminal no lo pregunta.
 
 ```bash
-../../taqui-build/desarrollo/src/app/taqui --etapa dispositivos
+../../taqui-build/desarrollo/src/app/taqui --etapa dispositivos [--json]
+../../taqui-build/desarrollo/src/app/taqui --etapa previa [--mic <id> --sistema <id>] [--duracion <s>]
 ../../taqui-build/desarrollo/src/app/taqui --etapa grabar --salida <carpeta> [--duracion <s>] [--tono] [--mic <id> --sistema <id>] [--reunion <carpeta nueva>] [--controles]
 ```
 

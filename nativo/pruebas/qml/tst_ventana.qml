@@ -8,11 +8,11 @@ Item {
 
     Component {
         id: nueva
-        Vista { width: raiz.width; height: raiz.height; biblioteca: prueba; proceso: trabajo; identificacion: quien; exportacion: borrado; grabacion: micro }
+        Vista { width: raiz.width; height: raiz.height; biblioteca: prueba; proceso: trabajo; identificacion: quien; exportacion: borrado; grabacion: micro; dispositivos: equipos }
     }
     Component {
         id: ventanaEntera
-        Main { biblioteca: prueba; proceso: trabajo; identificacion: quien; exportacion: borrado; grabacion: micro }
+        Main { biblioteca: prueba; proceso: trabajo; identificacion: quien; exportacion: borrado; grabacion: micro; dispositivos: equipos }
     }
 
     TestCase {
@@ -29,6 +29,10 @@ Item {
             tryCompare(micro, "activa", false, 5000)
             micro.olvidar()
             for (const fuente of [0, 1]) { micro.ponerVolumen(fuente, 0); micro.silenciar(fuente, false) }
+            equipos.mirando = false
+            equipos.elegirMic("")
+            equipos.elegirSalida("")
+            banco.olvidarPrevias()
             quien.olvidar()
             esperarTrabajo()
             borrado.volver()
@@ -44,7 +48,7 @@ Item {
         function cosa(nombre) {
             const hallada = findChild(vista, nombre)
             if (hallada) return hallada
-            for (const cual of ["dialogoAjustes", "consentimiento"]) {
+            for (const cual of ["dialogoAjustes", "consentimiento", "dialogoDispositivos"]) {
                 const dialogo = findChild(vista, cual)
                 const adentro = dialogo ? findChild(dialogo.contentItem, nombre) : null
                 if (adentro) return adentro
@@ -731,6 +735,119 @@ Item {
             tryCompare(trabajo, "activo", false, 10000)
             tryCompare(cosa("identificacion"), "visible", true)
             compare(cosa("voces").count, 2)
+        }
+
+        // El vúmetro de la grabación: escala en dB, el pico reciente y la luz de saturación.
+        function test_el_vumetro_muestra_la_escala_el_pico_reciente_y_no_satura_con_un_nivel_normal() {
+            grabarHastaQueLlegue()
+            const barra = cosa("barraMicrófono")
+            tryVerify(() => barra.width > 100)
+            tryVerify(() => cosa("picoMicrófono").visible)
+            // El pico (−10,5 dB) queda más a la derecha que el nivel (−20 dB), sobre la misma escala.
+            verify(cosa("picoMicrófono").x > barra.width)
+            compare(cosa("clipMicrófono").prendida, false)
+            compare(cosa("picoSistema").visible, false)
+        }
+
+        function test_la_luz_del_vumetro_se_prende_si_el_pico_llega_a_cero_dbfs() {
+            banco.marcar("clip")
+            grabarHastaQueLlegue()
+            tryCompare(cosa("clipMicrófono"), "prendida", true, 5000)
+        }
+
+        /// Termina la grabación y devuelve cómo se la pidió a `taqui`, que la anota recién al guardar.
+        function comoSePidio() {
+            micro.terminar()
+            tryCompare(micro, "activa", false, 5000)
+            const pedido = banco.leer(banco.grabada() + "/pedido.txt")
+            verify(pedido.includes("--etapa\ngrabar\n"))
+            return pedido
+        }
+
+        // Elegir los dispositivos y ver sus niveles antes de grabar.
+        function abrirDispositivos() {
+            irA("dispositivos")
+            keyClick(Qt.Key_Space)
+            tryCompare(cosa("dialogoDispositivos"), "opened", true)
+        }
+
+        function test_se_ven_los_dispositivos_y_sus_niveles_antes_de_grabar() {
+            abrirDispositivos()
+            // El primero es seguir al predeterminado; los monitores de las salidas no son micrófonos.
+            tryCompare(cosa("elegirMicrofono"), "count", 3)
+            compare(cosa("elegirMicrofono").textAt(0), "Seguir al predeterminado: Micrófono interno")
+            compare(cosa("elegirMicrofono").textAt(1), "Micrófono interno (predeterminado)")
+            compare(cosa("elegirMicrofono").textAt(2), "Micrófono USB")
+            compare(cosa("elegirSalida").count, 3)
+            compare(cosa("elegirSalida").textAt(1), "Auriculares (predeterminado)")
+            tryVerify(() => cosa("barraPreviaMicrófono").width > 100, 5000)
+            tryVerify(() => cosa("picoPreviaMicrófono").visible, 5000)
+            tryVerify(() => cosa("equipoEnUso").text.includes("Micrófono interno"), 5000)
+            // Sin elegir nada, se mira lo predeterminado y se graba igual.
+            compare(banco.previas().includes("--mic"), false)
+        }
+
+        function test_al_cerrar_los_dispositivos_deja_de_mirar() {
+            abrirDispositivos()
+            tryCompare(equipos, "previaActiva", true, 5000)
+            cosa("cerrarDispositivos").clicked()
+            tryCompare(equipos, "previaActiva", false, 5000)
+        }
+
+        function test_elegir_otro_microfono_cambia_lo_que_se_mira_y_con_lo_que_se_graba() {
+            abrirDispositivos()
+            tryCompare(cosa("elegirMicrofono"), "count", 3)
+            const lista = cosa("elegirMicrofono")
+            lista.currentIndex = lista.indexOfValue("usb")
+            lista.activated(lista.currentIndex)
+            tryCompare(equipos, "micElegido", "usb")
+            // La previa se vuelve a lanzar con lo elegido: el otro lado es el predeterminado de ahora.
+            tryVerify(() => banco.previas().includes("--mic usb --sistema auriculares.monitor"), 5000)
+            tryVerify(() => cosa("equipoEnUso").text.includes("Micrófono USB"), 5000)
+            cosa("cerrarDispositivos").clicked()
+            tryCompare(cosa("dialogoDispositivos"), "visible", false)
+            grabarHastaQueLlegue()
+            const pedido = comoSePidio()
+            verify(pedido.includes("--mic\nusb\n--sistema\nauriculares.monitor\n"))
+        }
+
+        function test_elegir_una_salida_graba_el_sonido_de_esa_salida() {
+            equipos.elegirSalida("hdmi")
+            grabarHastaQueLlegue()
+            const pedido = comoSePidio()
+            verify(pedido.includes("--mic\ninterno\n--sistema\nhdmi.monitor\n"))
+        }
+
+        function test_sin_elegir_nada_se_graba_siguiendo_a_los_predeterminados() {
+            grabarHastaQueLlegue()
+            const pedido = comoSePidio()
+            verify(!pedido.includes("--mic"))
+            verify(!pedido.includes("--sistema"))
+        }
+
+        function test_si_lo_elegido_ya_no_esta_se_dice_y_no_se_graba_con_otro() {
+            equipos.elegirMic("no-esta")
+            abrirDispositivos()
+            tryVerify(() => cosa("problemaDeDispositivos").text.includes("no-esta"), 5000)
+            compare(cosa("elegirMicrofono").currentText, "No conectado: no-esta")
+        }
+
+        function test_lo_elegido_vuelve_a_seguir_al_predeterminado() {
+            equipos.elegirMic("usb")
+            abrirDispositivos()
+            const lista = cosa("elegirMicrofono")
+            tryCompare(lista, "currentValue", "usb")
+            lista.currentIndex = 0
+            lista.activated(0)
+            tryCompare(equipos, "micElegido", "")
+        }
+
+        function test_mientras_se_graba_no_se_mira_el_nivel_aparte() {
+            abrirDispositivos()
+            tryCompare(equipos, "previaActiva", true, 5000)
+            cosa("cerrarDispositivos").clicked()
+            grabarHastaQueLlegue()
+            compare(equipos.previaActiva, false)
         }
     }
 }

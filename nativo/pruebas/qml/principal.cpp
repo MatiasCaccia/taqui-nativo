@@ -16,6 +16,7 @@
 #include "audio/reproduccion.h"
 #include "audio/wav.h"
 #include "biblioteca.h"
+#include "dispositivos.h"
 #include "exportacion.h"
 #include "grabacion.h"
 #include "identificacion.h"
@@ -35,6 +36,13 @@ public:
     QString carpeta() const { return temporal_.filePath("reuniones"); }
     QString salida() const { return temporal_.filePath("exportadas"); }
     QString motores() const { return temporal_.filePath("motores"); }
+    /// Cómo se lanzó cada `--etapa previa`, una línea por vez.
+    QString previa() const { return temporal_.filePath("previa.txt"); }
+    Q_INVOKABLE QString previas() const {
+        QFile f(previa());
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
+    Q_INVOKABLE void olvidarPrevias() const { QFile::remove(previa()); }
     /// Si está ese archivo, con la ruta relativa a la carpeta propia o, con «../», a la de al lado.
     Q_INVOKABLE bool existe(const QString& archivo) const { return QFileInfo::exists(carpeta() + "/" + archivo); }
     Q_INVOKABLE QString leer(const QString& archivo) const {
@@ -105,6 +113,7 @@ public slots:
     }
     void qmlEngineAvailable(QQmlEngine* motor) {
         auto* banco = new Banco(motor);
+        qputenv("TAQUI_FALSO_PREVIA", banco->previa().toUtf8());
         auto* biblioteca = new Biblioteca(motor);
         // Con TAQUI_PROGRAMA se puede correr una prueba aparte contra el `taqui` de verdad.
         auto* proceso = new Proceso(qEnvironmentVariable("TAQUI_PROGRAMA", TAQUI_FALSO_PROCESO), banco->carpeta(), banco->motores(), motor);
@@ -115,8 +124,12 @@ public slots:
         conectar(*exportacion, *biblioteca);
         auto* grabacion = new Grabacion(qEnvironmentVariable("TAQUI_PROGRAMA", TAQUI_FALSO_PROCESO), motor);
         conectar(*grabacion, *biblioteca);
+        auto* dispositivos = new Dispositivos(qEnvironmentVariable("TAQUI_PROGRAMA", TAQUI_FALSO_PROCESO), motor);
+        conectar(*dispositivos, *grabacion);
+        dispositivos->actualizar();
         biblioteca->abrir(TAQUI_REUNIONES);
         motor->rootContext()->setContextProperty("micro", grabacion);
+        motor->rootContext()->setContextProperty("equipos", dispositivos);
         motor->rootContext()->setContextProperty("banco", banco);
         motor->rootContext()->setContextProperty("prueba", biblioteca);
         motor->rootContext()->setContextProperty("trabajo", proceso);

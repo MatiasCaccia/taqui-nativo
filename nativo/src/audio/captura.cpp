@@ -521,32 +521,50 @@ fs::path nombre_libre(const fs::path& carpeta, const std::string& base) {
 
 std::vector<Dispositivo> dispositivos_de_audio() { return Contexto().dispositivos(); }
 
-Capturado capturar(const PedidoDeCaptura& pedido) {
-    const auto aparatos = std::make_shared<Aparatos>();
-    Contexto& contexto = aparatos->contexto;
-    const auto lista = contexto.dispositivos();
+namespace {
+
+/// Qué se abre para cada fuente: lo pedido, o el micrófono y la salida predeterminados si no se pidió nada.
+struct Elegidos {
+    bool automatico = true;
+    Eleccion eleccion;
+    Destino destinos[2];
+};
+
+Elegidos elegir(const std::vector<Dispositivo>& lista, const std::string& mic, const std::string& sistema) {
     const auto buscar = [&](bool entrada, const std::string& id) -> const Dispositivo* {
         for (const auto& d : lista)
             if (d.entrada == entrada && (id.empty() ? d.predeterminado : d.id == id)) return &d;
         return nullptr;
     };
-    const bool automatico = pedido.mic.empty() && pedido.sistema.empty();
-    Eleccion eleccion{automatico, {pedido.mic, pedido.sistema}, false};
-    Destino destinos[2];
-    if (automatico) {
-        const Dispositivo* mic = buscar(true, "");
+    Elegidos e;
+    e.automatico = mic.empty() && sistema.empty();
+    e.eleccion = Eleccion{e.automatico, {mic, sistema}, false};
+    if (e.automatico) {
+        const Dispositivo* micro = buscar(true, "");
         const Dispositivo* salida = buscar(false, "");
-        if (!mic || !salida) throw ErrorAudio("No hay un micrófono y una salida de audio predeterminados.");
-        eleccion.vale_un_monitor = mic->id.ends_with(".monitor");
-        destinos[0] = {mic->id, mic->nombre};
-        destinos[1] = {salida->id + ".monitor", "Monitor de " + salida->nombre};
+        if (!micro || !salida) throw ErrorAudio("No hay un micrófono y una salida de audio predeterminados.");
+        e.eleccion.vale_un_monitor = micro->id.ends_with(".monitor");
+        e.destinos[0] = {micro->id, micro->nombre};
+        e.destinos[1] = {salida->id + ".monitor", "Monitor de " + salida->nombre};
     } else {
         for (std::size_t i = 0; i < 2; ++i) {
-            const Dispositivo* d = buscar(true, eleccion.pedidos[i]);
-            if (!d) throw ErrorAudio("No existe la entrada de audio «" + eleccion.pedidos[i] + "».");
-            destinos[i] = {d->id, d->nombre};
+            const Dispositivo* d = buscar(true, e.eleccion.pedidos[i]);
+            if (!d) throw ErrorAudio("No existe la entrada de audio «" + e.eleccion.pedidos[i] + "».");
+            e.destinos[i] = {d->id, d->nombre};
         }
     }
+    return e;
+}
+
+}  // namespace
+
+Capturado capturar(const PedidoDeCaptura& pedido) {
+    const auto aparatos = std::make_shared<Aparatos>();
+    Contexto& contexto = aparatos->contexto;
+    const Elegidos elegidos = elegir(contexto.dispositivos(), pedido.mic, pedido.sistema);
+    const bool automatico = elegidos.automatico;
+    const Eleccion& eleccion = elegidos.eleccion;
+    const Destino(&destinos)[2] = elegidos.destinos;
 
     Fuente(&fuentes)[2] = aparatos->fuentes;
     fuentes[0].abrir(contexto, "mic", destinos[0].id, destinos[0].nombre);
@@ -730,6 +748,55 @@ Capturado capturar(const PedidoDeCaptura& pedido) {
                      {"consentimiento", pedido.consentimiento}};
     anotar(hecho.informe_en, hecho.informe);
     return hecho;
+}
+
+void previsualizar(const PedidoDePrevia& pedido) {
+    Aparatos aparatos;
+    const Elegidos elegidos = elegir(aparatos.contexto.dispositivos(), pedido.mic, pedido.sistema);
+    Fuente(&fuentes)[2] = aparatos.fuentes;
+    fuentes[0].abrir(aparatos.contexto, "mic", elegidos.destinos[0].id, elegidos.destinos[0].nombre);
+    fuentes[1].abrir(aparatos.contexto, "sistema", elegidos.destinos[1].id, elegidos.destinos[1].nombre);
+    std::unique_ptr<Tono> silencio;
+#ifdef _WIN32
+    // Como al grabar: el «loopback» no entrega nada si la salida no suena.
+    silencio = std::make_unique<Tono>();
+    silencio->abrir(aparatos.contexto);
+#endif
+    for (auto& f : fuentes) f.arrancar();
+    for (auto& f : fuentes) {
+        const std::lock_guard<std::mutex> guardia(f.candado);
+        f.desde = reloj();
+    }
+    if (pedido.abrio)
+        for (std::size_t i = 0; i < 2; ++i) pedido.abrio(i, elegidos.destinos[i].nombre);
+    double suma2[2] = {0, 0}, pico[2] = {0, 0};
+    std::uint64_t cuenta[2] = {0, 0};
+    const double empezo = reloj();
+    double contado = empezo;
+    while (!pedido.cortar()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        for (std::size_t i = 0; i < 2; ++i) {
+            for (const float x : fuentes[i].vaciar()) {
+                suma2[i] += static_cast<double>(x) * x;
+                pico[i] = std::max(pico[i], std::fabs(static_cast<double>(x)));
+                ++cuenta[i];
+            }
+        }
+        const double ahora = reloj();
+        if (ahora - contado < 0.1) continue;
+        contado = ahora;
+        Niveles n;
+        n.segundos = ahora - empezo;
+        for (std::size_t i = 0; i < 2; ++i) {
+            const double rms = cuenta[i] ? std::sqrt(suma2[i] / static_cast<double>(cuenta[i])) : 0.0;
+            n.rms[i] = n.entrada_rms[i] = rms;
+            n.pico[i] = n.entrada_pico[i] = pico[i];
+            suma2[i] = pico[i] = 0;
+            cuenta[i] = 0;
+        }
+        if (pedido.medir) pedido.medir(n);
+    }
+    for (auto& f : fuentes) f.cerrar();
 }
 
 }  // namespace taqui::audio

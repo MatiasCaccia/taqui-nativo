@@ -21,6 +21,10 @@ class Grabacion : public QObject {
     Q_PROPERTY(QString reloj READ reloj NOTIFY medida)
     Q_PROPERTY(double micNivel READ micNivel NOTIFY medida)  ///< de 0 a 1, sobre −60 dB
     Q_PROPERTY(QString micTexto READ micTexto NOTIFY medida)
+    Q_PROPERTY(double micDb READ micDb NOTIFY medida)  ///< dBFS de lo que se ve en la barra: RMS y pico del último tramo
+    Q_PROPERTY(double micPicoDb READ micPicoDb NOTIFY medida)
+    Q_PROPERTY(double sistemaDb READ sistemaDb NOTIFY medida)
+    Q_PROPERTY(double sistemaPicoDb READ sistemaPicoDb NOTIFY medida)
     Q_PROPERTY(double sistemaNivel READ sistemaNivel NOTIFY medida)
     Q_PROPERTY(QString sistemaTexto READ sistemaTexto NOTIFY medida)
     Q_PROPERTY(double micVolumen READ micVolumen NOTIFY mezclador)  ///< en dB; en el mínimo, silencio
@@ -49,6 +53,10 @@ public:
     QString micTexto() const { return fuentes_[0].texto; }
     double sistemaNivel() const { return fuentes_[1].nivel; }
     QString sistemaTexto() const { return fuentes_[1].texto; }
+    double micDb() const { return fuentes_[0].db; }
+    double micPicoDb() const { return fuentes_[0].pico_db; }
+    double sistemaDb() const { return fuentes_[1].db; }
+    double sistemaPicoDb() const { return fuentes_[1].pico_db; }
     double micVolumen() const { return controles_[0].volumen_db; }
     bool micSilencio() const { return controles_[0].silencio; }
     double sistemaVolumen() const { return controles_[1].volumen_db; }
@@ -63,6 +71,8 @@ public:
     QString problema() const { return problema_; }
     QString aviso() const;
 
+    /// Con qué dispositivos grabar la próxima vez, como ids; los dos vacíos es seguir a los predeterminados.
+    void ponerEquipos(const QString& mic, const QString& sistema);
     /// Empieza a grabar para una reunión nueva dentro de `raiz`. Solo después de confirmar el aviso.
     Q_INVOKABLE void empezar(const QString& raiz);
     Q_INVOKABLE void terminar();
@@ -90,6 +100,7 @@ private:
     void pedir_que_termine();
     struct Fuente {
         double nivel = 0;
+        double db = -120, pico_db = -120;
         QString texto;
         int saturada = 0, saturada_al_entrar = 0;  ///< cuántas medidas más se sigue avisando
         QString equipo;
@@ -101,7 +112,7 @@ private:
     void cerrar(const QString& problema);
     void cerrar_recuperacion(const QString& problema);
 
-    QString programa_, carpeta_, problema_, errores_;
+    QString programa_, carpeta_, problema_, errores_, mic_, sistema_;
     QProcess proceso_, recuperacion_;
     QString recuperada_, errores_de_recuperacion_, problema_de_recuperacion_;
     Fuente fuentes_[2];

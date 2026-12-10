@@ -14,7 +14,8 @@ Rectangle {
         id: fuente
         required property int cual  // 0 micrófono, 1 sistema
         required property string nombre
-        required property double nivel
+        required property double db
+        required property double picoDb
         required property string dice
         required property double volumen
         required property bool silencio
@@ -32,15 +33,11 @@ Rectangle {
             Text { Layout.fillWidth: true; text: fuente.nombre; color: Tema.texto; font.pixelSize: 15; font.weight: Font.DemiBold }
             Text { objectName: "texto" + fuente.nombre; text: fuente.dice; color: Tema.secundario; font.pixelSize: 13 }
         }
-        Rectangle {
-            Layout.fillWidth: true; implicitHeight: 12; radius: 6; color: Tema.suave
-            Rectangle {
-                objectName: "barra" + fuente.nombre
-                height: parent.height; radius: 6; color: Tema.accion
-                opacity: fuente.silencio ? 0.35 : 1
-                width: parent.width * fuente.nivel
-                Behavior on width { NumberAnimation { duration: 90 } }
-            }
+        VuMetro {
+            Layout.fillWidth: true
+            cual: fuente.nombre
+            rmsDb: fuente.db; picoDb: fuente.picoDb
+            apagado: fuente.silencio
             Accessible.role: Accessible.ProgressBar
             Accessible.name: fuente.nombre + ": " + fuente.dice
         }
@@ -144,14 +141,14 @@ Rectangle {
         Fuente {
             visible: pantalla.grabacion.activa
             Layout.fillWidth: true; cual: 0; nombre: "Micrófono"
-            nivel: pantalla.grabacion.micNivel; dice: pantalla.grabacion.micTexto
+            db: pantalla.grabacion.micDb; picoDb: pantalla.grabacion.micPicoDb; dice: pantalla.grabacion.micTexto
             volumen: pantalla.grabacion.micVolumen; silencio: pantalla.grabacion.micSilencio
             equipo: pantalla.grabacion.micEquipo; ausente: pantalla.grabacion.micAusente
         }
         Fuente {
             visible: pantalla.grabacion.activa
             Layout.fillWidth: true; cual: 1; nombre: "Sistema"
-            nivel: pantalla.grabacion.sistemaNivel; dice: pantalla.grabacion.sistemaTexto
+            db: pantalla.grabacion.sistemaDb; picoDb: pantalla.grabacion.sistemaPicoDb; dice: pantalla.grabacion.sistemaTexto
             volumen: pantalla.grabacion.sistemaVolumen; silencio: pantalla.grabacion.sistemaSilencio
             equipo: pantalla.grabacion.sistemaEquipo; ausente: pantalla.grabacion.sistemaAusente
         }

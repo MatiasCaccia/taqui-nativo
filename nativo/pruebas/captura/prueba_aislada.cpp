@@ -28,6 +28,7 @@
 #include "audio/huella.h"
 #include "audio/wav.h"
 #include "flujo/etapas.h"
+#include "flujo/grabacion.h"
 
 namespace fs = std::filesystem;
 using Catch::Matchers::ContainsSubstring;
@@ -506,4 +507,74 @@ TEST_CASE("Si el servidor de sonido no responde a quien maneja los dispositivos,
     }
     cv.notify_all();
     esperar(0.5);  // que el hilo abandonado salga antes de que se vaya lo que mira
+}
+
+TEST_CASE("Los dispositivos también se listan en JSON, con el predeterminado marcado") {
+    Banco b("lista-json");
+    std::ostringstream salida, errores;
+    REQUIRE(taqui::flujo::correr_etapa({"dispositivos", "--json"}, salida, errores) == 0);
+    const json lista = json::parse(salida.str(), nullptr, false);
+    REQUIRE(lista.is_array());
+    const auto buscar = [&](const std::string& id) -> const json* {
+        for (const auto& d : lista)
+            if (d.at("id") == id) return &d;
+        return nullptr;
+    };
+    const json* micro = buscar("microfono");
+    REQUIRE(micro != nullptr);
+    CHECK(micro->at("entrada") == true);
+    CHECK(micro->at("predeterminado") == true);
+    CHECK(micro->at("nombre").is_string());
+    const json* salida_nula = buscar("auriculares");
+    REQUIRE(salida_nula != nullptr);
+    CHECK(salida_nula->at("entrada") == false);
+    CHECK(salida_nula->at("predeterminado") == true);
+    REQUIRE(buscar("auriculares.monitor") != nullptr);
+    CHECK(buscar("auriculares.monitor")->at("entrada") == true);
+}
+
+TEST_CASE("La previa cuenta los niveles de lo elegido sin grabar nada") {
+    Banco b("previa");
+    Sonando suena("parlantes");
+    esperar(0.5);
+    std::ostringstream salida, errores;
+    REQUIRE(taqui::flujo::correr_etapa({"previa", "--mic", "microfono", "--sistema", "parlantes.monitor", "--duracion", "2"},
+                                       salida, errores) == 0);
+    INFO(salida.str() << errores.str());
+    int tramos = 0;
+    double mejor_sistema = -120, mejor_mic = -120;
+    bool vio_mic = false, vio_sistema = false;
+    std::istringstream lineas(salida.str());
+    for (std::string linea; std::getline(lineas, linea);) {
+        if (const auto fuente = taqui::flujo::entender_fuente(linea)) {
+            (fuente->fuente == 0 ? vio_mic : vio_sistema) = true;
+            continue;
+        }
+        const auto niveles = taqui::flujo::entender_niveles(linea);
+        if (!niveles) continue;
+        ++tramos;
+        mejor_mic = std::max(mejor_mic, niveles->entrada_pico_dbfs[0]);
+        mejor_sistema = std::max(mejor_sistema, niveles->entrada_pico_dbfs[1]);
+    }
+    CHECK(vio_mic);
+    CHECK(vio_sistema);
+    CHECK(tramos >= 10);        // unas diez medidas por segundo
+    CHECK(tramos <= 30);
+    CHECK(mejor_sistema > -20);  // el tono suena por esa salida
+    CHECK(mejor_sistema < 0);
+    CHECK(mejor_mic < -60);      // el micrófono de prueba no oye nada
+    CHECK(b.buscar(".wav").empty());
+    CHECK(b.buscar(".json").empty());
+}
+
+TEST_CASE("La previa sin dispositivos elegidos sigue a los predeterminados, y pide los dos o ninguno") {
+    Banco b("previa-auto");
+    std::ostringstream salida, errores;
+    REQUIRE(taqui::flujo::correr_etapa({"previa", "--duracion", "1"}, salida, errores) == 0);
+    CHECK_THAT(salida.str(), ContainsSubstring("Nivel:"));
+    CHECK(taqui::flujo::correr_etapa({"previa", "--mic", "microfono"}, salida, errores) == 2);
+    std::ostringstream otra;
+    CHECK(taqui::flujo::correr_etapa({"previa", "--mic", "microfono", "--sistema", "no-esta.monitor", "--duracion", "1"},
+                                     otra, errores) == 1);
+    CHECK_THAT(errores.str(), ContainsSubstring("no-esta.monitor"));
 }

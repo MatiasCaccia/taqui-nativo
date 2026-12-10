@@ -62,4 +62,16 @@ struct Capturado {
 /// queda como «grabando») no se tocan.
 Capturado capturar(const PedidoDeCaptura& pedido);
 
+/// Mirar los niveles de lo que se va a grabar, sin grabar nada.
+struct PedidoDePrevia {
+    std::string mic, sistema;  ///< ids; vacíos los dos: la entrada predeterminada y el monitor de la salida
+    std::function<bool()> cortar = [] { return false; };
+    std::function<void(const Niveles&)> medir;    ///< unas diez veces por segundo
+    std::function<void(std::size_t fuente, const std::string& dispositivo)> abrio;  ///< con qué se abrió cada fuente
+};
+
+/// Abre las dos fuentes y cuenta sus niveles hasta que `cortar` diga que sí. No escribe nada; si una fuente no se puede
+/// abrir lanza `ErrorAudio`. No sigue a los dispositivos si cambian: para eso, volver a empezar.
+void previsualizar(const PedidoDePrevia& pedido);
+
 }  // namespace taqui::audio

@@ -5,6 +5,9 @@
 
 
 #include "banco.h"
+#include <sstream>
+
+#include "flujo/etapas.h"
 #include "flujo/grabacion.h"
 #include "flujo/reuniones.h"
 
@@ -133,4 +136,24 @@ TEST_CASE("De una reunión grabada se avisa cuánto faltó una fuente", "[grabac
     const auto avisos = taqui::flujo::avisos_de_captura(b.reunion);
     REQUIRE(avisos.size() == 1);
     CHECK_THAT(avisos[0], ContainsSubstring("Durante 75 s no hubo audio del micrófono"));
+}
+
+TEST_CASE("La previa y la lista en JSON solo aceptan lo que les toca, y se rechaza antes de tocar el audio", "[grabacion]") {
+    const auto codigo = [](std::vector<std::string> pedido) {
+        std::ostringstream salida, errores;
+        return taqui::flujo::correr_etapa(pedido, salida, errores);
+    };
+    // Los mismos que sobran en cualquier otra etapa de captura o que no son de ella.
+    CHECK(codigo({"previa", "--salida", "x"}) == 2);
+    CHECK(codigo({"previa", "--reunion", "x"}) == 2);
+    CHECK(codigo({"previa", "--niveles"}) == 2);
+    CHECK(codigo({"previa", "--tono"}) == 2);
+    CHECK(codigo({"previa", "--json"}) == 2);
+    CHECK(codigo({"previa", "--mic", "a"}) == 2);       // los dos o ninguno
+    CHECK(codigo({"previa", "--sistema", "a.monitor"}) == 2);
+    CHECK(codigo({"dispositivos", "--duracion", "1"}) == 2);
+    CHECK(codigo({"dispositivos", "--json", "--mic", "a"}) == 2);
+    CHECK(codigo({"grabar", "--salida", "x", "--json"}) == 2);
+    CHECK(codigo({"procesar", "--reunion", "x", "--json"}) == 2);
+    CHECK(codigo({"instalar", "--json"}) == 2);
 }
