@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(taqui VERSION 1.1.1 LANGUAGES C CXX)  # C: lo pide reproc
+project(taqui VERSION 1.2.0 LANGUAGES C CXX)  # C: lo pide reproc
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
